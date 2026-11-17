@@ -304,6 +304,34 @@ do not skip it, and do not start Phase 1 before it lands.
 - **Kernels richer than the first slice needs.** Build Permissions and Jobs to the
   shape `Connections` and `Compliance` actually require, and let them grow.
 
+## UX sketch (2026-11-17)
+
+Nine screens drawn as a design canvas to make the shape discussable:
+Overview, Connect an organisation, Verify access, Programs, Program (authoring and
+versions), Plan, Apply, Findings and waivers, Preflight readiness. Brand is the naked
+Agility core with the Hub portal's layout: Bootstrap-weight cards and tables, a light
+sidebar with a purple active rule, purple headings, blue links, orange for warning and
+a dark red reserved for destruction.
+
+Rules the screens assert, which are design positions rather than settled decisions:
+
+| In the UI | The rule it asserts |
+|---|---|
+| Identity is step 2 of connecting, before anything else | the identity mode decides what can be scheduled and whose name is on a change, so it is a first-class choice, not a settings page |
+| Verify access lists every permission with "if it stays missing" | `doctor` becomes the onboarding wizard; a missing permission narrows the product rather than blocking it |
+| Plan carries a read-only badge and a "nothing here has happened" line | the plan/apply boundary is stated in the UI, not implied |
+| Prune is an unticked box on both the plan and the approval | never on by default, twice |
+| The approval names the removals in words before the button | a destructive change is described, not counted |
+| Apply shows steps, a log and a request id, and refuses what it cannot do | long action through the job queue; refuse rather than half-finish |
+| A finding carries first-seen, an age and the version it was measured against | drift over time, not a snapshot |
+| A waiver requires an owner, a reason and an expiry | no permanent exceptions; the finding returns with its original date |
+| Preflight separates "gathered 4 days ago" from "re-analyse offline" | the data-then-analysis split is visible to the operator |
+| One prose block in the preflight report, marked as the only hand-written part | the renderer owns every table |
+
+Canvas: https://claude.ai/artifact/ToJBadHAj9JeMfz4W98yRE (private).
+Not drawn: tenancy and people, tier and licence keys, the installed-instance console,
+the MCP tool list, run history, and the compliance trend over time.
+
 ## Open questions for Martin
 
 1. Free tier = read-only (validate, plan, audit) with apply as the paid line? Or does

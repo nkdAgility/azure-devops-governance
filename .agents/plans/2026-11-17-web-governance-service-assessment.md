@@ -2,11 +2,16 @@
 
 Date: 2026-11-17
 Status: **assessment only** — nothing is agreed, nothing is built, no ADR follows from
-this yet. Written from the engine as it stands at `274d292` and from the Hub platform
-as it stands today.
+this yet. Written from the engine as it stands at `274d292`.
 
 Origin: Martin asked what it would take to build a web version of this engine on
 Storage + Functions with the Hub portal's front end, and what features it needs.
+
+Correction, same session (Martin): **the Hub is a reference ONLY. This is a whole new
+system.** An earlier draft of this file costed the work as a capability inside the Hub's
+API host, reusing its kernels. That was wrong and is gone. This system has its own
+repository, its own solution, its own Functions host, its own portal, its own storage
+and its own build; what it takes from the Hub is the *architecture*, not the code.
 
 ## What Martin set (recorded, this session)
 
@@ -15,10 +20,11 @@ Storage + Functions with the Hub portal's front end, and what features it needs.
 | Data | Storage Account |
 | API / MCP | Azure Functions |
 | Front end | the same as the Hub portal |
+| Relationship to the Hub | reference only; a whole new system |
 | Commercial shape | a **free SaaS** that connects to **any** Azure DevOps organisation; **closed licence**; we run the governance system as a service |
-| Enterprise shape | some customers will want **their own version installed** (on-prem / their own subscription), and that is **offered at a price** |
+| Enterprise shape | some customers will want **their own version installed**, and that is **offered at a price** |
 
-Everything below is my reading of what follows from those five lines.
+Everything below is my reading of what follows from those six lines.
 
 ## What exists today
 
@@ -42,123 +48,169 @@ area-path work-item access, sanctioned tags (via the anchor work item), and prun
 orphans. Plus preflight: a read-only two-org migration-readiness pass with per-team
 rendered reports.
 
-That is the asset. A web product does not need new compliance rules; it needs the
-rules to run **somewhere else, for someone else, on a schedule, with a history**.
+That is the asset, and it is the *rules*. A web product does not need new compliance
+rules; it needs these rules to run somewhere else, for someone else, on a schedule,
+with a history — and it needs an entire product around them that does not exist yet.
 
-## What the Hub already gives you
+## What we take from the Hub, and what we do not
 
-This is the reason the answer is "months of work" rather than "a year". The Hub's
-platform is not a front end — it is most of a product.
+**Taken: the architecture, as a rule set.**
+`platform/context/20-guardrails/core/architecture-rules.md` is the thing worth copying —
+five perspectives, each with a definition and numbered rules, plus the API and MCP
+doctrine. The ones that will shape this system most directly:
 
-| Already there | What it means here |
+| Rule | What it forces here |
 |---|---|
-| `NKDAgility.API.Host` — .NET 10 isolated Functions, v4, 20-min timeout, App Insights | the API host exists; a capability is three projects and a `ProjectReference` |
-| Slice shape: `{Capability}.Core` (domain + ports) / `.Service` (functions, handlers, MCP tools) / `.Storage` (table store) | the shape a `Governance` capability must take, enforced by `NKDAgility.API.Architecture.Tests` |
-| `Mcp.Service` + `ModelContextProtocol.AspNetCore` in the Host | MCP is a per-slice `{X}McpTools.cs` with read/write hints — not a separate server to build |
-| `Auth.Service`, `Account.*`, `Permissions.*` (fixed catalog, grants, roles, history) | sign-in, sessions, and `Governance.Read` / `.ReadWrite` / `.PersonalData` style gating already have a home |
-| `Jobs.Service` (queue + timer jobs), `Extensions` hooks, `Notifications`, `Mail` | scheduled audits, long applies and "tell me when drift appears" are existing mechanisms |
-| `Health.Service`, `Telemetry`, capability health checks | `doctor` has a shape to fit into |
-| Portal: Blazor WASM on Static Web Apps, `Portal.Shell` (nav, personas, failure notices, refusals, appearance), lazy-loaded feature slices, `Portal.BrowserTests` | the console is `NKDAgility.Portal.Governance` plus pages; the shell, auth and nav are not yours to build |
-| `build-api.ps1` / `build-portal.ps1`, gates, GitVersion, merge queue | release machinery exists |
-| `docs/systems/<name>.md` + surface/seam catalogs | where the system gets documented, and the integrity gate that keeps it honest |
+| Host-type unit | every capability is `{Capability}.Core` (pure) / `.Storage` (tables, blobs) / `.Service` (HTTP, jobs), plus `{Capability}.{Vendor}` where it calls an outside service — so the Azure DevOps REST client is an **adapter project**, behind a port its Core declares |
+| H1 / C1 | the compiler and the evaluators are pure: no `Azure.*`, no HTTP, no SDK. This is exactly how the PowerShell engine is already split, so the port lands naturally |
+| H10 | a secret reaches the app only as a versionless Key Vault reference resolved by the app's own runtime identity — the rule that decides how customer credentials are held |
+| M1–M3 | one composer references everything; no capability references a peer; kernels hold shared mechanism |
+| A1 / A4 / MC1–MC7 | the API is the complete, granular set of operations; the portal and the MCP are both *clients* of it and hold no rule; every MCP tool declares read-only / destructive / idempotent / open-world so the operator's client asks before a write |
+| V7 | a person's action does its work in the request; only an action that cannot finish in the request goes through the Jobs kernel's queue and returns Pending with a request id. `apply` is that action |
+| V8 | one-off data changes are hand-run idempotent scripts, never API routes or MCP tools |
+| V5 + `ui-degradation-rules.md` | an unconfigured slice fails closed and the host still starts; a control that waits on a response is never hidden when it fails — visible, disabled, with the reason |
+| S1 | the listing of `system/` is the capability inventory |
 
-So "front end same as Hub portal" is not only a visual decision — it commits the
-service to the Hub's API conventions, its permission model, its job kernel and its
-build. That is the right call, and it is the single biggest cost saving available.
+Also worth copying as *approach*: architecture tests that assert the reference rules
+from the `.csproj` files on every build; a `docs/systems/<name>.md` page per capability
+with surface and seam catalogs; build-as-a-plan (target → action → step, each writing a
+per-commit audit, an action refusing to run before its predecessor passed); and the
+portal shape — Blazor WASM on Static Web Apps, a shell owning navigation and session,
+feature slices lazy-loaded, browser checks per slice.
 
-## The three decisions that shape everything else
+**Not taken: the code.** Nothing is shared, nothing is referenced, no package is
+consumed. The Hub's own rule M4 says its kernels are never packed, so they were never
+shareable in the first place — and its kernels are built around *his estate's* accounts,
+personas and scopes, which is the wrong model for a system whose unit of isolation is a
+paying customer's tenant. Copying patterns by hand and accepting divergence is the
+correct call; the shared artefact between the two systems is the rule set, not a binary.
+
+The honest consequence: **the platform is now work.** Everything in this list is a thing
+this system must build for itself.
+
+| Must build | Why it is not free |
+|---|---|
+| Sign-in and sessions | customer-tenant identity, not the estate's account model |
+| Permissions kernel | a catalog, grants, roles and history of its own |
+| Jobs kernel | queue + timer, action queue returning Pending with a request id (V7) |
+| Mail / notifications kernel | drift alerts, consent-expiry warnings |
+| Health, telemetry | per-capability health, App Insights composition |
+| MCP tool options kernel | the read/write hint helper MC6 requires |
+| Portal shell | navigation, session, failure notices, refusals, appearance, lazy slices |
+| Build and release | build-as-plan, gates, versioning, environments/rings |
+| Infrastructure | storage accounts, Key Vault, Functions, Static Web Apps, per-tenant isolation, and the same IaC reused for an installed instance |
+| Tenancy | a tenant id on every row and every blob, from the first line of code |
+
+## A capability inventory
+
+What `system/` should read as. Six domain slices and eight kernels; each domain slice is
+Core + Storage + Service, a portal slice, MCP tools and a docs page.
+
+| Capability | Owns |
+|---|---|
+| `Tenancy` | the customer account, its people, its tier |
+| `Connections` | an Azure DevOps organisation connection: identity mode, consent, verification — `doctor` as a first-class record |
+| `Programs` | authored program content, immutable versions, validation, the resolved model |
+| `Compliance` | runs (plan, apply, audit), their records and their output |
+| `Findings` | drift over time, waivers with owners and expiry |
+| `Preflight` | two-org readiness gathers, findings and reports |
+| Kernels | `Auth`, `Accounts`, `Permissions`, `Jobs`, `Mail`, `Health`, `Telemetry`, `Mcp` |
+| Later | `Licensing` (tiers, licence keys for installed instances) |
+
+The Azure DevOps REST client is `Connections.AzureDevOps` — one vendor adapter, behind
+ports declared by the Cores that need it. It is the single most reusable piece of the
+port and the one most worth getting right first.
+
+## The three decisions that gate everything
 
 ### 1. The engine's language
 
-The Hub host is .NET 10 isolated. A PowerShell module cannot live inside it, and a
-second Functions app with the PowerShell worker would be outside the auth middleware,
-the permission catalog, the job kernel and the architecture tests — which is to say,
-outside the product.
+A PowerShell module cannot live in a .NET isolated Functions host, and a
+PowerShell-worker app would sit outside the auth middleware, the permission catalog,
+the job kernel and the architecture tests — outside the product.
 
-**Recommendation: port the compiler, the evaluators and the ADO client to C#** as
-`NKDAgility.API.Governance.Core` / `.Service` / `.Storage`, and keep the PowerShell
-module as the open-source CLI and the CI path. The YAML program format is the shared
-contract between them, and `tests/fixtures/programs/odyssey/` becomes a **conformance
-fixture both implementations must resolve identically** — same resolved model, same
-findings, byte-for-byte. Without that fixture you will have two divergent rule engines
-inside a year, and the ethos ("config is truth") dies quietly.
+**Recommendation: port the compiler, the evaluators and the REST client to C#**, and
+keep the PowerShell module as the open-source CLI and the CI path. The YAML program
+format is the shared contract, and `tests/fixtures/programs/odyssey/` becomes a
+**conformance fixture both implementations must resolve identically** — same resolved
+model, same findings. Without that fixture there are two divergent rule engines within
+a year and the ethos dies quietly.
 
-Cost: this is the big number. ~3,000 lines of C# for compile + evaluate + REST client,
-plus ~1,500 of tests. The reconciler's *shape* ports cleanly (it is already
-check-then-create-or-correct per resource type); the ACL/namespace code is the fiddly
-part and is where live-org testing is unavoidable.
+Cost: ~3,000 lines of C# for compile + evaluate + REST client, plus ~1,500 of tests.
+The reconciler's shape ports cleanly (it is already check-then-create-or-correct per
+resource type); the ACL and security-namespace code is the fiddly part, and live-org
+testing there is unavoidable.
 
-Rejected alternative: run the PowerShell engine as a container job and have Functions
-orchestrate it. Faster to a demo, and it keeps one rule engine — but every run is a
-process boundary with no typed result, the on-prem story gains a second runtime, and
-the Hub's own patterns (ports, hooks, health, MCP hints) can't reach inside it. Worth
-keeping in the back pocket for `preflight` only, which is report-shaped and long-running.
+Rejected alternative: orchestrate the existing PowerShell engine as a container job.
+Faster to a demo and keeps one rule engine, but every run is a process boundary with no
+typed result, the installed version gains a second runtime, and ports, hooks, health
+and MCP hints cannot reach inside it. Keep it in the back pocket for `preflight` alone,
+which is report-shaped and long-running.
 
 ### 2. Where authored config lives
 
-Today: YAML in the customer's own git repo, passed in by path. The repo *is* the
-version history, the review gate and the attribution.
-
-A free SaaS cannot assume a repo. Options:
+Today the customer's git repo *is* the version history, the review gate and the
+attribution. A free SaaS cannot assume a repo.
 
 | Mode | How it works | Cost |
 |---|---|---|
-| **Storage-native** | the program is a record in the service; every save mints an immutable version with who/when/why; the portal is the authoring surface | you must rebuild review, diff, approval and history that git gave you for nothing |
-| **Git-backed** | the customer connects a repo; the service reads it, plans on webhook, never writes | no authoring UI needed, but the free tier needs a repo and a PR habit |
-| **Both** | storage-native record, with import from and export to a repo, and a connected-repo mode where git wins | most work, widest audience |
+| **Storage-native** | the program is a record; every save mints an immutable version with who/when/why; the portal authors it | rebuild review, diff, approval and history that git gave for nothing |
+| **Git-backed** | the customer connects a repo; the service reads it and plans on webhook, never writes | no authoring UI, but the free tier needs a repo and a PR habit |
+| **Both** | storage-native record, with import/export, and a connected-repo mode where git wins | most work, widest audience |
 
-**Recommendation: storage-native as the system of record, with git import/export from
-day one and connected-repo mode as an enterprise mode later.** The rule that replaces
-"the file in git is truth" must be written down before any code: *the stored program
-version is truth; every version is immutable, attributable and diffable; a run always
-records the exact version it ran.* That sentence is what keeps this a compliance
-engine rather than a provisioning portal.
+**Recommendation: storage-native as the system of record, git import/export from day
+one, connected-repo mode later for enterprise.** The replacement for "the file in git is
+truth" has to be written down before any code: *the stored program version is truth;
+every version is immutable, attributable and diffable; a run always records the exact
+version it ran.* That sentence is what keeps this a compliance engine rather than a
+provisioning portal.
 
 ### 3. How the service reaches a customer's Azure DevOps
 
-The crux, and the thing most likely to decide whether the free tier is viable.
+The crux, and the thing most likely to decide whether a free tier is viable.
 
-- Azure DevOps enforces **its own permission model**, so whatever identity we use has
-  to be added to the customer's organisation and granted real ADO permissions —
-  Project Collection Administrator for the security-namespace writes `apply` makes.
-  Today's `doctor` probe is exactly the right onboarding wizard for this.
-- **Service principals** can be multi-tenant, but ADO needs a service principal
-  *instance in the organisation's own tenant*, and **each SP counts as a licence in
-  each organisation it is added to**. That is a real per-customer cost on a free tier.
-- **Delegated Entra tokens** (the operator signs in, consents, we call ADO as them)
-  carry the human's real permissions, store no secret, and attribute every change to a
-  person — which is what an audit trail wants. They need a present user, or a stored
-  refresh token, which is its own risk.
-- **Azure DevOps' own OAuth app model is closing**: new registrations stopped in 2025
-  and retirement is signalled for 2026 with no published date. Entra ID OAuth is the
-  path; all ADO REST APIs accept Entra tokens. Note the edges: Entra apps do not yet
-  cover Microsoft-account-only users for the ADO resource, and re-consent is expected
-  rather than a silent backend swap. **Verify the current state before committing** —
-  this was a web search, not a Microsoft commitment.
+- Azure DevOps enforces **its own permission model**: whatever identity we use must be a
+  member of the customer's organisation with real ADO permissions — Project Collection
+  Administrator for the security-namespace writes `apply` makes. Today's `doctor` probe
+  is exactly the right onboarding wizard for this, which is why `Connections` owns it.
+- **Service principals** can be multi-tenant, but ADO needs a service principal instance
+  in the organisation's own tenant, and **each SP counts as a licence in each
+  organisation it joins**. That is a real per-customer cost on a free tier.
+- **Delegated Entra tokens** (the operator signs in, consents, we call as them) carry the
+  human's real permissions, store no secret, and attribute every change to a person —
+  which is what an audit trail wants. They need a present user, or a stored refresh
+  token, which is its own risk.
+- **Azure DevOps' own OAuth app model is closing**: new registrations stopped in 2025,
+  retirement signalled for 2026 with no published date. Entra ID OAuth is the path and
+  all ADO REST APIs accept Entra tokens. Edges: Entra apps do not yet cover
+  Microsoft-account-only users for the ADO resource, and re-consent is expected rather
+  than a silent swap. **Verify before committing** — this was a web search, not a
+  Microsoft commitment.
 
 **Recommendation: delegated Entra token for anything interactive (validate, plan,
-apply), per-tenant service principal for anything scheduled (audit, drift
-notification), PAT in Key Vault as a reluctant third mode for organisations that
-forbid both.** Build mode resolution as a first-class concept — the engine already has
-`Resolve-AdoAuthMode`, so the idea survives the port.
+apply), a per-tenant service principal for anything scheduled (audit, drift
+notification), and a PAT in Key Vault as a reluctant third mode** for organisations
+that forbid both — held per H10, as a versionless Key Vault reference resolved by the
+app's own runtime identity, never a setting value. Mode resolution is first-class; the
+engine already has `Resolve-AdoAuthMode`, so the idea survives the port.
 
 ## Features the product needs
 
-"Where from" reads: **port** (exists in PowerShell, must be ported), **Hub** (the
-platform already does it), **new** (does not exist anywhere yet).
+"Where from" reads: **port** (exists in PowerShell, must be ported), **platform** (a
+kernel this system must build), **new** (does not exist anywhere yet).
 
 ### Connect and verify
 | Feature | Where from |
 |---|---|
 | Connect an organisation: tenant, consent, identity mode, verify reach | new |
 | Permission preflight — `doctor` as a wizard, naming each missing ADO permission and who must grant it | port + new UI |
-| Re-verify on a schedule; tell the operator when a consent or PAT is about to lapse | Hub (jobs, mail) |
+| Re-verify on a schedule; warn before a consent or PAT lapses | platform (jobs, mail) |
 
 ### Author and compile
 | Feature | Where from |
 |---|---|
-| Program record: manifest, hierarchy, access, members, taxonomy, systems, cadence | new (storage) |
-| Validate on save — the full build-time rule set, with errors against lines | port |
+| Program record: manifest, hierarchy, access, members, taxonomy, systems, cadence | new |
+| Validate on save — the full build-time rule set, errors against lines | port |
 | Immutable versions, diff between versions, who/when/why | new |
 | Compile to a resolved model, stored per version | port |
 | Import from / export to a git repo | new |
@@ -166,79 +218,81 @@ platform already does it), **new** (does not exist anywhere yet).
 ### Assert compliance
 | Feature | Where from |
 |---|---|
-| Plan — read-only diff, stored, linkable, "this is what apply would do" | port |
-| Apply — queued, `-WhatIf` first, approval gate, prune strictly opt-in, resumable, one at a time per program | port + new |
-| Audit — scheduled, findings stored as objects, zero-findings as the success condition | port |
-| Findings over time: when it appeared, when it cleared, who cleared it, compliance trend | new |
-| Waivers / accepted exceptions with an owner, a reason and an **expiry** | new |
-| Notify on new drift — mail, Teams, webhook | Hub |
-| Run record: who ran what, against which program version, what changed, immutable, exportable | new |
-| Preflight (migration readiness) and its per-team reports | port |
+| Plan — read-only diff, stored, linkable | port |
+| Apply — through the action queue (V7), `-WhatIf` first, approval gate, prune strictly opt-in, resumable, one at a time per program | port + new |
+| Audit — scheduled, findings as objects, zero findings as the success condition | port |
+| Findings over time: when it appeared, when it cleared, who cleared it, trend | new |
+| Waivers with an owner, a reason and an **expiry** | new |
+| Notify on new drift — mail, Teams, webhook | platform |
+| Run record: who, which program version, what changed, immutable, exportable | new |
+| Preflight and its per-team reports | port |
 
 ### Reach and control
 | Feature | Where from |
 |---|---|
-| MCP tools over the same operations, read tools unrestricted, write tools with destructive/idempotent hints | Hub pattern + new tools |
-| Product permissions: `Governance.Read`, `.ReadWrite`, `.Apply`, `.Prune`, `.PersonalData` (UPNs and membership are personal data) | Hub |
-| Tenancy: a tenant id on every row and every blob from the first line of code | new |
-| Entitlement: free tier limits, paid tier, licence key for an installed instance | new |
-| On-prem package: IaC, container, offline licence, no call-home, upgrade path | new |
-| Operations: health per capability, per-organisation rate limiting against ADO, quotas, audit of our own actions | Hub + new |
+| MCP tools shaped around operator outcomes, with MCP parity and write hints (MC1–MC7) | platform + new tools |
+| Permissions: `Governance.Read`, `.ReadWrite`, `.Apply`, `.Prune`, `.PersonalData` (UPNs and membership are personal data) | platform |
+| Tenancy on every row and blob | new |
+| Entitlement: free-tier limits, paid tier, licence key for an installed instance | new |
+| Installed-instance package: IaC, container, offline licence, no call-home, upgrade path | new |
+| Operations: per-capability health, per-organisation rate limiting against ADO, quotas, audit of our own actions | platform + new |
 
 ## Risks, in the order I would worry about them
 
-1. **Licence.** This repo is AGPL-3.0 and you are effectively its sole author (81 of
-   85 commits). A closed-licence service built from this code needs an explicit
-   relicence of your own work — which you can grant — and a DCO or CLA going forward
-   so the next contributor doesn't make it impossible. If AGPL code ships inside the
-   hosted service, AGPL §13 obliges a source offer to its users. Decide this before
-   the first line of C#, because "we ported it so it's new code" is not a defence when
-   the port is line-for-line.
-2. **Blast radius.** `apply -Prune` deletes teams, repos and area paths. A SaaS with
-   write access to a customer's organisation is a high-privilege system: approval
-   gates, plan-before-apply enforced server-side, prune never a default, a per-tenant
-   kill switch, and an immutable log. Expect an enterprise security review to be the
-   gate on every deal — which is also the argument that sells the installed version.
-3. **Long runs against a 20-minute ceiling.** `host.json` sets `functionTimeout` to
-   20 minutes. A large apply, and certainly a two-org preflight gather, can exceed it.
-   Needs chunking per resource type with a resumable run record, or Durable Functions,
-   or a Container Apps job for the long tail. Design the run record first and the
-   execution host second.
-4. **ADO throttling.** ADR-002 chose targeted GETs over bulk fetches to avoid OOM, which
-   multiplies call counts. One tenant's big audit must not starve another's: per-org
-   token bucket, `Retry-After` respected, results cached per program version.
-5. **Personal data.** This repo's rule is *no customer data, ever*. The service's rule
-   is the opposite: it stores UPNs, team membership, organisation and project names. It
-   therefore needs its **own repository**, its own privacy posture (retention, DPA,
-   sub-processors, residency), and the Hub's `PersonalData` permission pattern applied
-   from the start.
-6. **Identity edges.** MSA-only users, organisations not backed by Entra, SP licence
-   cost per organisation, and PCA-level permission for namespace writes. Any one of
-   these can make a given customer un-servable; find out at connect time, not at apply
-   time.
-7. **Two rule engines.** Mitigated only by the shared conformance fixture. Treat a
+1. **Licence.** This repo is AGPL-3.0 and you are effectively its sole author (81 of 85
+   commits). A closed-licence product built from this code needs an explicit relicence
+   of your own work — which you can grant — and a DCO or CLA going forward so the next
+   contributor cannot make it impossible. If AGPL code ships inside the hosted service,
+   AGPL §13 obliges a source offer to its users. Decide before the first line of C#:
+   "we ported it, so it's new code" is no defence when the port is line-for-line.
+2. **Blast radius.** `apply -Prune` deletes teams, repos and area paths. A service with
+   write access to a customer's organisation is high-privilege: approval gates,
+   plan-before-apply enforced server-side, prune never a default, a per-tenant kill
+   switch, an immutable log. Expect an enterprise security review as the gate on every
+   deal — which is also what sells the installed version.
+3. **A whole platform before the first governance feature.** This is the cost of the
+   correction: sign-in, permissions, jobs, mail, health, the portal shell, the build and
+   the infrastructure all come before `plan` can be shown to anyone. Sequence it so one
+   thin slice goes end-to-end first (connect an organisation and verify it) rather than
+   building kernels for their own sake.
+4. **Long runs against a 20-minute ceiling.** A large apply, and certainly a two-org
+   preflight gather, can exceed a Functions timeout. Chunk per resource type with a
+   resumable run record, or Durable Functions, or a container job for the long tail.
+   Design the run record first and the execution host second.
+5. **ADO throttling.** ADR-002 chose targeted GETs over bulk fetches to avoid OOM, which
+   multiplies call counts. One tenant's audit must not starve another's: per-org token
+   bucket, `Retry-After` respected, results cached per program version.
+6. **Personal data.** This repo's rule is *no customer data, ever*. The service's rule is
+   the opposite: UPNs, team membership, organisation and project names. Hence its own
+   repository, its own privacy posture (retention, DPA, sub-processors, residency), and
+   a `PersonalData` permission from the start.
+7. **Identity edges.** MSA-only users, organisations not backed by Entra, SP licence cost
+   per organisation, PCA-level permission for namespace writes. Any one can make a
+   customer un-servable; find out at connect time, not at apply time.
+8. **Two rule engines.** Mitigated only by the shared conformance fixture. Treat a
    divergence between CLI and service as a build failure, not a bug report.
-8. **Free-tier support load.** A free SaaS that writes to customers' ADO generates
-   support conversations shaped like incidents. The read-only tier (validate, plan,
-   audit) is cheap to support; write is not. Consider free = read-only, paid = apply.
+9. **Free-tier support load.** A free SaaS that writes to customers' ADO generates
+   support conversations shaped like incidents. Read-only (validate, plan, audit) is
+   cheap to support; write is not. Consider free = read-only, paid = apply.
 
 ## A possible shape
 
-Work packages, not calendar. Each is one package of the Definition of Workflow kind.
+Work packages, not calendar.
 
 | Phase | What ships | WKRs |
 |---|---|---|
-| 0 — decide and spike | the three decisions above settled in ADRs; connect-an-organisation and `doctor` as a service against a real org; tenancy and run-record shape | 2 |
-| 1 — read-only service | program store with versions, compile, validate, plan, scheduled audit, findings, portal consoles, read MCP tools | 5–7 |
-| 2 — write | apply with approval, prune opt-in, run records, concurrency, notifications | 3–4 |
-| 3 — preflight | two-org gather, findings, rendered reports in the portal | 2–3 |
-| 4 — commercial | entitlement and tiers, licence keys, installed-instance package and IaC, billing | 3–4 |
-| Throughout | conformance fixture, docs/systems entry, architecture and browser tests | — |
+| 0 — decide and spike | the three decisions in ADRs; repo, solution and architecture tests; `Connections` end-to-end against a real organisation, proving the identity story | 3 |
+| 1 — platform foundation | sign-in and sessions, tenancy, permissions, jobs, health, telemetry, mail, portal shell and navigation, build-as-plan, IaC and environments | 6–9 |
+| 2 — programs and read-only compliance | program store with versions, validate, compile, plan, scheduled audit, findings, consoles, read MCP tools — carries the engine port | 5–7 |
+| 3 — write | apply through the action queue, approval, prune, run records, concurrency, drift notifications | 3–4 |
+| 4 — preflight | two-org gather, findings, rendered reports in the portal | 2–3 |
+| 5 — commercial | entitlement and tiers, licence keys, installed-instance package, billing | 3–4 |
+| Throughout | conformance fixture, docs/systems pages, architecture and browser tests | — |
 
-Call it **15–20 work packages** to a product you could charge for, with Phase 1 the
-long one because it carries the port. Phase 0 is small and answers whether the
-identity story works at all — do not skip it, and do not start Phase 1 before it
-lands.
+**22–30 work packages** to something you could charge for. Phase 1 is the price of a new
+system and buys no governance feature on its own; Phase 2 is the long one because it
+carries the port. Phase 0 is small and answers whether the identity story works at all —
+do not skip it, and do not start Phase 1 before it lands.
 
 ## What I would not build
 
@@ -247,21 +301,24 @@ lands.
 - **A second rules engine.** One evaluator set, one fixture, two front doors.
 - **Live drift watching via ADO service hooks.** A scheduled audit is enough until
   someone pays for the difference.
-- **A customer-facing portal for the customer's own teams.** The operator console
-  comes first; "clients have no portal" is the Hub's own settled position.
+- **Kernels richer than the first slice needs.** Build Permissions and Jobs to the
+  shape `Connections` and `Compliance` actually require, and let them grow.
 
 ## Open questions for Martin
 
-1. Free tier = read-only (validate, plan, audit) and paid = apply? Or free includes
-   apply for one organisation?
-2. Storage-native authoring, or git-backed, or both (decision 2)?
-3. Does the service live in the Hub repo as another capability, or in its own repo
-   with the Hub platform packages consumed? Personal data and closed licence both
-   argue for its own repo; the build machinery argues for the Hub's.
-4. Is the PowerShell CLI still shipped and supported once the service exists, or does
-   it become the on-prem/CI path only?
-5. Does the installed version run in the customer's Azure subscription (our IaC,
-   their tenant) or genuinely on-prem with no Azure? The second is a different product.
+1. Free tier = read-only (validate, plan, audit) with apply as the paid line? Or does
+   free include apply for one organisation?
+2. Storage-native authoring, git-backed, or both (decision 2)?
+3. Name and home: new repository, and what the module prefix is —
+   `NKDAgility.Governance.API.{Capability}.*` and
+   `NKDAgility.Governance.Portal.{Capability}`, or something shorter? S1 means the
+   listing of `system/` is the inventory, so this is worth one minute now.
+4. Is the PowerShell CLI still shipped and supported once the service exists, or does it
+   become the on-prem/CI path only?
+5. Does the installed version run in the customer's Azure subscription (our IaC, their
+   tenant) or genuinely on-prem with no Azure? The second is a different product.
+6. Does any Hub mechanism get *extracted* into a shared package later (the MCP tool
+   options helper, the build-as-plan runner), or is reference-only permanent?
 
 ## Sources
 

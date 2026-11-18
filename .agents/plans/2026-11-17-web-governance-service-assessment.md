@@ -237,6 +237,8 @@ this system must build), **new** (does not exist anywhere yet).
 | Resolve a published version into the desired state, stored beside it | port |
 | Import a program from today's authored files; export it back as the same YAML | new (a one-time importer, so a script, not a route — rule V8) |
 | Review a change before it is published — whatever replaces the pull request | new |
+| A request: a proposed edit to the draft, carrying who asked, why, which node and an optional expiry | new |
+| Routing to whoever holds `admin` on that node or above, a steward queue stating the consequence, and notification both ways | new |
 
 ### Assert compliance
 | Feature | Where from |
@@ -311,11 +313,12 @@ Work packages, not calendar.
 | 1 — platform foundation | sign-in and sessions, tenancy, permissions, jobs, health, telemetry, mail, portal shell and navigation, build-as-plan, IaC and environments | 6–9 |
 | 2 — programs and read-only compliance | the program document and its versions, validation on write, resolve, plan, scheduled audit, findings, the consoles, read MCP tools, and the importer — carries the re-expressed rules | 6–8 |
 | 3 — write | apply through the action queue, approval, prune, run records, concurrency, drift notifications | 3–4 |
-| 4 — preflight | two-org gather, findings, rendered reports in the portal | 2–3 |
+| 4 — requests and approvals | the request as a proposed edit, routing by `admin`, the steward queue, notification both ways, the approval trail | 3–5 |
+| 5 — preflight | two-org gather, findings, rendered reports in the portal | 2–3 |
 | 5 — commercial | entitlement and tiers, licence keys, installed-instance package, billing | 3–4 |
 | Throughout | the cutover corpus, docs/systems pages, architecture and browser tests | — |
 
-**23–32 work packages** to something you could charge for. Phase 1 is the price of a new
+**26–37 work packages** to something you could charge for. Phase 1 is the price of a new
 system and buys no governance feature on its own; Phase 2 is the long one because it
 carries the rules. Phase 0 is small and answers whether the identity story works at all —
 do not skip it, and do not start Phase 1 before it lands.
@@ -341,7 +344,7 @@ writer, and the front end and the MCP are two faces of it.
 | Row | Screens |
 |---|---|
 | Connect | Overview · Connect an organisation · Verify access |
-| Author | Programs · **Structure editor** · Plan |
+| Author | Programs · **Structure editor** · **Add a node** · **Roles and permissions** · **Members** · Plan |
 | Assert | Apply · Findings and waivers · Preflight readiness |
 | Reach | **MCP** |
 
@@ -371,12 +374,30 @@ Rules the screens assert — design positions, not settled decisions:
 | One prose block in the preflight report, marked as the only hand-written part | the renderer owns every table |
 | The MCP page lists tools by the outcome they reach, with their write hints and the permission each needs | the agent face reaches what the front end reaches, with the same permissions and refusals, and holds no rule of its own |
 | History rows are marked "(via MCP)", refusals included | one history whichever face acted; a refused attempt is worth recording |
+| Adding a node previews the key, the area path, the team name and the groups before anything is saved, and says what apply would create | the resolved model is visible while authoring, not after a build |
+| The key is built from the chain of short codes and cannot be edited | a name can change; the identity a rename survives cannot |
+| Roles are set once for the whole program — never on a team, never on a person | permissions are a catalogue; a team is where people are named, not where rights are decided |
+| `admin` is labelled structural authority and sits apart from the team-administrator role | the two authorities the engine distinguishes stay distinct in the UI |
+| Every membership entry carries a reason, and an expiry where there is one | access is explained and time-bounded, for whoever reads it a year later |
+| Nothing is removed while any desired person cannot be resolved | a typo can never strip a group |
+| An Entra group can be listed but is never created, edited or emptied | we manage Azure DevOps groups and their membership, and stop there |
+| Program-wide levers (read-only rollout, curated creation) say "this reaches every team at once" | a blast radius is stated before it is chosen |
 
 Canvas: https://claude.ai/artifact/ToJBadHAj9JeMfz4W98yRE (private).
-Not drawn: the account and its people, who may edit versus publish versus apply, the
-installed-instance console, run history, the roles / tags / cadence tabs, and the
-compliance trend over time. The tier card on the Overview carries placeholders, not
-invented limits.
+Not drawn: **the requester and the steward** — no ask-for-access or ask-for-a-tag form,
+and only a teaser of the approval queue (see the personas); the account and its people;
+the installed-instance console; run history; the tags and cadence tabs; export and
+point-in-time for an auditor; and the compliance trend over time. The tier card on the
+Overview carries placeholders, not invented limits.
+
+## Personas (2026-11-18)
+
+Martin named five: the structure operator, the requester, the program steward, the
+auditor, and the release operator. They are worked through in
+[2026-11-18-governance-service-personas.md](2026-11-18-governance-service-personas.md),
+which adds two things this assessment did not have — a **request and approval loop** for
+people who are not operators, and the split between **authoring** a change and
+**releasing** it — and sizes them at 3–5 further work packages.
 
 ## Open questions for Martin
 
@@ -388,8 +409,10 @@ invented limits.
    `NKDAgility.Governance.API.{Capability}.*` and
    `NKDAgility.Governance.Portal.{Capability}`, or something shorter? S1 means the
    listing of `system/` is the inventory, so this is worth one minute now.
-4. How is a change reviewed before it is published, now that there is no pull request —
-   an approval in the product, a two-person rule, or nothing at all?
+4. How is a change reviewed before it is published, now that there is no pull request?
+   Answered in part by the personas: an approval in the product, routed by the `admin`
+   role. Still open — does *publishing* itself need a second pair of eyes, or is the
+   approval of each change enough?
 5. Does the MCP **author** structure as well as operate it ("add a delivery team under
    Payments"), or is authoring a human surface and the MCP only plans, audits and
    reports?

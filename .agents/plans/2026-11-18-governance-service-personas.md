@@ -198,8 +198,8 @@ On the canvas (https://claude.ai/artifact/ToJBadHAj9JeMfz4W98yRE):
 | 1 — structure operator | Programs, Structure editor, Add a node, Roles, Members — **drawn** |
 | 2 — requester | Ask for something — **drawn.** Four asks, a required *why*, an optional *until when*, "if this is approved" in four steps, and My requests showing waiting / approved-and-live / declined-with-the-reason |
 | 3 — program steward | Approvals — **drawn.** The queue oldest-first, one request open with what would change and what would not, the checks that ran before the decision, the expiry choice, approve or decline-with-a-reason, and recently decided |
-| 4 — auditor | Findings and waivers — **partly.** No trend, no export, no point-in-time, no approval trail |
-| 5 — release operator | Plan, Apply — **drawn** |
+| 4 — auditor | Findings and waivers, plus Compliance over time — **drawn.** Month by month, point-in-time from stored runs, waivers with owner and expiry, the trail of who did what, and an evidence export containing the published YAML itself. A trend *graph* is still a table |
+| 5 — release operator | Plan, Apply, Runs — **drawn**, including a run record that names the plan, the approval, the identity used and what was refused |
 
 Two things the drawing settled, which were not obvious before it:
 
@@ -210,6 +210,16 @@ Two things the drawing settled, which were not obvious before it:
   gain, who decides, when it goes live, and when it ends. The screen tells them before
   they send it, which is also the cheapest way to stop requests nobody meant to make.
 
-The next drawing worth doing is persona 4's: the trend, the export and the point-in-time
-view. Of the five, the auditor is now the one with the biggest gap between what they need
-and what exists — and the one whose satisfaction is the whole claim of the product.
+All five are now drawn, across twenty-three screens. What the last pass added, beyond the
+auditor's own pages: Tags, Cadence, the stored document, Versions, Runs, People (the
+rights of all five personas as a matrix) and How it runs (the installed instance).
+
+Two things worth keeping from drawing the auditor. **Point-in-time has to be a lookup,
+not a recomputation** — the version and the run are both stored, so "were we compliant on
+30 September" is answered from what was recorded then, and any design that recomputes it
+from today's rules is answering a different question. And **the evidence export carries
+the published YAML itself**, not a report about it, so a third party can check our
+arithmetic rather than trusting our summary.
+
+What remains undrawn is detail rather than substance: a trend graph, notification emails,
+first sign-up, empty and error states, and the phone width.

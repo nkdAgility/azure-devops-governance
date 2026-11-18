@@ -348,6 +348,24 @@ writer, and the front end and the MCP are two faces of it.
 | Assert | Apply · Findings and waivers · Preflight readiness |
 | Reach | **MCP** |
 | Ask and approve | **Ask for something** · **Approvals** |
+| The rest of the program | **Tags** · **Cadence** · **The stored document** · **Versions** |
+| Evidence | **Compliance over time** · **Runs** |
+| Running it | **People** · **How it runs** (the installed instance) |
+
+**Twenty-three screens.** Every number on them is invented; the *model* is not — node
+kinds, role names, permission levels, group naming, cadence rules and tag dispositions
+all come from `tests/fixtures/programs/odyssey/`. Commercial terms appear as
+placeholders, never as proposals.
+
+**Vocabulary (Martin, 2026-11-18).** The first drawing used the engine's internal words
+and he rejected them: *"The structure is not using the approved wording. I have no idea
+what you mean by 'section' or 'sideload'."* The approved wording, which every screen now
+uses, is **program → product → portfolio node / structural node / delivery node**, plus
+an **area node** for governed structure with no team. What the engine calls a sideload is
+written as *"also shown on another team's board"*, with "that board gains the area and
+nothing else: no authority, no access, no membership" beside it; `scope: future` is
+**planned**. The structure screen carries a legend defining all of them, because a word
+nobody can define is a word that will be misused.
 
 Brand is the naked Agility core with the Hub portal's layout: Bootstrap-weight cards and
 tables, a light sidebar with a purple active rule, purple headings, blue links, orange
@@ -393,12 +411,21 @@ Rules the screens assert — design positions, not settled decisions:
 | Declining requires a reason, and the requester reads it | a silent no sends them to Teams, which is what this is competing with |
 | "Approving edits the draft, not Azure DevOps" is on the approve panel | approval, publication and apply stay three separate acts |
 | Requests are routed by whoever holds `admin` on the node or above, and the sidebar says why it came to you | the structure already knows who owns what; no second org chart |
+| The structure screen carries a legend defining every node kind in one line | internal vocabulary is not a UI; a word nobody can define gets misused |
+| Tags have exactly three states — sanctioned, on their way out, or undecided | there is no "tolerated"; the audit knows only the sanctioned list |
+| The cadence screen shows generated dates, and says the window slides without an apply | nobody types a sprint date, and rolling upkeep is not drift |
+| Old iterations are stated as never touched, even with prune on | what a team has planned stays planned |
+| Versions are compared in the program's own terms, never as text | reading a text diff is how mistakes get approved |
+| A run record names the plan, the approval, the identity used and what was refused, and says it cannot be edited | "who said this was alright" has to be answerable a year later |
+| Compliance answers a past date from stored runs and versions, not by recomputing | point-in-time is a lookup, or it is a guess |
+| The evidence export contains the actual published YAML, not a description of it | someone else can check our arithmetic |
+| Product rights (edit / approve / publish / apply / delete) are separate from Azure DevOps permissions, and delete is never inherited | the two permission models stay distinct on purpose |
+| The installed instance states what it sends us: nothing, licence checks included | a governance tool that phones home is a governance problem |
 
 Canvas: https://claude.ai/artifact/ToJBadHAj9JeMfz4W98yRE (private).
-Not drawn: the account and its people; who may edit versus publish versus apply; the
-installed-instance console; run history; the tags and cadence tabs; an auditor's export
-and point-in-time view; and the compliance trend over time. The tier card on the Overview
-carries placeholders, not invented limits.
+Still not drawn: the compliance trend as a graph (the month-by-month table stands in for
+it); notification emails; signing up an account for the first time; empty and error
+states; and the phone width. Every persona now has the screens their job needs.
 
 ## Personas (2026-11-18)
 

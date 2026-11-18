@@ -13,6 +13,16 @@ API host, reusing its kernels. That was wrong and is gone. This system has its o
 repository, its own solution, its own Functions host, its own portal, its own storage
 and its own build; what it takes from the Hub is the *architecture*, not the code.
 
+Second correction, 2026-11-18 (Martin): **both the PowerShell engine and the YAML config
+are replaced.** The new system is Azure Functions with a front end and an MCP; the
+governed structure is data it holds, authored through its API by a person or an agent.
+The YAML survives, but only as the system's **own stored format**: a program is a YAML
+document in the storage account, and the same format serves import and export. What goes
+is the PowerShell module, the `-ProgramsRoot` on a disk somewhere, the customer's
+repository as the source of truth, and any second implementation to stay compatible
+with. Two of the three "gating decisions" below assumed the module and the authored
+repository survive; they do not, and those sections are rewritten.
+
 ## What Martin set (recorded, this session)
 
 | Decision | Words |
@@ -21,6 +31,9 @@ and its own build; what it takes from the Hub is the *architecture*, not the cod
 | API / MCP | Azure Functions |
 | Front end | the same as the Hub portal |
 | Relationship to the Hub | reference only; a whole new system |
+| What it replaces | the PowerShell engine and the authored YAML repository — completely |
+| What the YAML becomes | the system's stored format in the storage account, and its import/export format |
+| Its faces | a front end and an MCP, both clients of the one API |
 | Commercial shape | a **free SaaS** that connects to **any** Azure DevOps organisation; **closed licence**; we run the governance system as a service |
 | Enterprise shape | some customers will want **their own version installed**, and that is **offered at a price** |
 
@@ -123,47 +136,55 @@ port and the one most worth getting right first.
 
 ## The three decisions that gate everything
 
-### 1. The engine's language
+### 1. What happens to the engine
 
-A PowerShell module cannot live in a .NET isolated Functions host, and a
-PowerShell-worker app would sit outside the auth middleware, the permission catalog,
-the job kernel and the architecture tests — outside the product.
+It is not ported and not shipped. The rules are expressed **once**, in C#, inside the
+new system: validation and resolve in `Programs.Core`, the compliance evaluators in
+`Compliance.Core`, the REST calls in the `Connections.AzureDevOps` adapter. This
+repository's module stops being a product and becomes two things: the written
+specification of the rules while they are re-expressed, and legacy for as long as a live
+engagement still runs it.
 
-**Recommendation: port the compiler, the evaluators and the REST client to C#**, and
-keep the PowerShell module as the open-source CLI and the CI path. The YAML program
-format is the shared contract, and `tests/fixtures/programs/odyssey/` becomes a
-**conformance fixture both implementations must resolve identically** — same resolved
-model, same findings. Without that fixture there are two divergent rule engines within
-a year and the ethos dies quietly.
+Cost is unchanged — ~3,000 lines of C# for validate + resolve + evaluate + REST client,
+plus ~1,500 of tests — but the dual-maintenance burden the earlier draft assumed is
+gone, and with it the conformance fixture as a standing contract. The reconciler's shape
+re-expresses cleanly (it is already check-then-create-or-correct per resource type); the
+ACL and security-namespace code is the fiddly part, and live-organisation testing there
+is unavoidable.
 
-Cost: ~3,000 lines of C# for compile + evaluate + REST client, plus ~1,500 of tests.
-The reconciler's shape ports cleanly (it is already check-then-create-or-correct per
-resource type); the ACL and security-namespace code is the fiddly part, and live-org
-testing there is unavoidable.
+`tests/fixtures/programs/odyssey/` keeps a job, a smaller one: **the cutover corpus.**
+Import it, resolve it, and assert the desired state matches what the module produces
+today — once, to prove the re-implementation, not forever to keep two engines aligned.
+The risk this removes is divergence; the risk it leaves is cutover, which is a schedule
+problem rather than an architecture one.
 
-Rejected alternative: orchestrate the existing PowerShell engine as a container job.
-Faster to a demo and keeps one rule engine, but every run is a process boundary with no
-typed result, the installed version gains a second runtime, and ports, hooks, health
-and MCP hints cannot reach inside it. Keep it in the back pocket for `preflight` alone,
-which is report-shaped and long-running.
+Rejected alternative: orchestrate the existing PowerShell engine as a container job
+behind the Functions API. Faster to a demo, but every run is a process boundary with no
+typed result, the installed version gains a second runtime, ports, hooks, health and MCP
+hints cannot reach inside it — and it keeps alive exactly the thing being replaced.
 
-### 2. Where authored config lives
+### 2. What the program is, now that it is not a repository
 
-Today the customer's git repo *is* the version history, the review gate and the
-attribution. A free SaaS cannot assume a repo.
+Settled by Martin: a program is a **YAML document the system stores** in the storage
+account. The same format is what import and export speak, so a program can arrive from
+today's authored files and leave again as files.
 
-| Mode | How it works | Cost |
-|---|---|---|
-| **Storage-native** | the program is a record; every save mints an immutable version with who/when/why; the portal authors it | rebuild review, diff, approval and history that git gave for nothing |
-| **Git-backed** | the customer connects a repo; the service reads it and plans on webhook, never writes | no authoring UI, but the free tier needs a repo and a PR habit |
-| **Both** | storage-native record, with import/export, and a connected-repo mode where git wins | most work, widest audience |
+What that fixes, and what it costs:
 
-**Recommendation: storage-native as the system of record, git import/export from day
-one, connected-repo mode later for enterprise.** The replacement for "the file in git is
-truth" has to be written down before any code: *the stored program version is truth;
-every version is immutable, attributable and diffable; a run always records the exact
-version it ran.* That sentence is what keeps this a compliance engine rather than a
-provisioning portal.
+- **The API is the only writer.** A person in the front end and an agent over MCP both
+  edit through the same operations, and an invalid document is refused with a named
+  reason rather than failing later in a build. The validation rules move from "run the
+  compiler over a folder" to "the write is refused".
+- **Versions are blobs.** Publishing mints an immutable copy with who, when and why; a
+  run names the version it ran; a diff is between two stored versions. The sentence that
+  replaces "the file in git is truth" is: *the published version is truth, and nothing
+  is ever measured against an unpublished draft.*
+- **Git is not a source of truth.** No repository connection, no webhook, no
+  pull-request flow. That is the real loss: the review gate came free with git and now
+  has to exist in the product. Open question 4 below.
+- **YAML stays readable by a human**, which matters more than it sounds: it keeps the
+  export honest, keeps the installed version inspectable, and means the front end can
+  show the document when someone wants to see it rather than click through it.
 
 ### 3. How the service reaches a customer's Azure DevOps
 
@@ -196,8 +217,9 @@ engine already has `Resolve-AdoAuthMode`, so the idea survives the port.
 
 ## Features the product needs
 
-"Where from" reads: **port** (exists in PowerShell, must be ported), **platform** (a
-kernel this system must build), **new** (does not exist anywhere yet).
+"Where from" reads: **port** — the rule exists in the PowerShell engine and must be
+written again in C# (the module itself is not carried over) — **platform** (a kernel
+this system must build), **new** (does not exist anywhere yet).
 
 ### Connect and verify
 | Feature | Where from |
@@ -209,11 +231,12 @@ kernel this system must build), **new** (does not exist anywhere yet).
 ### Author and compile
 | Feature | Where from |
 |---|---|
-| Program record: manifest, hierarchy, access, members, taxonomy, systems, cadence | new |
-| Validate on save — the full build-time rule set, errors against lines | port |
-| Immutable versions, diff between versions, who/when/why | new |
-| Compile to a resolved model, stored per version | port |
-| Import from / export to a git repo | new |
+| The program document: connection, hierarchy, access, members, taxonomy, systems, cadence — one stored YAML document per program | new |
+| Every edit is an API operation; an invalid write is refused with a named reason, in the front end and over MCP alike | port |
+| Publish a version: an immutable copy, attributable, diffable against the last | new |
+| Resolve a published version into the desired state, stored beside it | port |
+| Import a program from today's authored files; export it back as the same YAML | new (a one-time importer, so a script, not a route — rule V8) |
+| Review a change before it is published — whatever replaces the pull request | new |
 
 ### Assert compliance
 | Feature | Where from |
@@ -240,11 +263,12 @@ kernel this system must build), **new** (does not exist anywhere yet).
 ## Risks, in the order I would worry about them
 
 1. **Licence.** This repo is AGPL-3.0 and you are effectively its sole author (81 of 85
-   commits). A closed-licence product built from this code needs an explicit relicence
-   of your own work — which you can grant — and a DCO or CLA going forward so the next
-   contributor cannot make it impossible. If AGPL code ships inside the hosted service,
-   AGPL §13 obliges a source offer to its users. Decide before the first line of C#:
-   "we ported it, so it's new code" is no defence when the port is line-for-line.
+   commits), so you can relicence your own work — and since nothing from here ships
+   inside the service, the exposure is narrower than the earlier draft assumed. It is
+   not zero: a line-for-line translation of AGPL code is a derivative work, and reading
+   the module while writing the C# is exactly how that happens. Settle it before the
+   first line — your own relicence, in writing — and take a DCO or CLA going forward so
+   the next contributor cannot make it impossible.
 2. **Blast radius.** `apply -Prune` deletes teams, repos and area paths. A service with
    write access to a customer's organisation is high-privilege: approval gates,
    plan-before-apply enforced server-side, prune never a default, a per-tenant kill
@@ -269,8 +293,10 @@ kernel this system must build), **new** (does not exist anywhere yet).
 7. **Identity edges.** MSA-only users, organisations not backed by Entra, SP licence cost
    per organisation, PCA-level permission for namespace writes. Any one can make a
    customer un-servable; find out at connect time, not at apply time.
-8. **Two rule engines.** Mitigated only by the shared conformance fixture. Treat a
-   divergence between CLI and service as a build failure, not a bug report.
+8. **Cutover.** Live engagements run the module today. Until the service covers what
+   they use, both exist — not as two maintained engines, but as an old tool still in
+   someone's hand. Name the last engagement that must move, import its program as the
+   cutover corpus early, and resist adding features to the module in the meantime.
 9. **Free-tier support load.** A free SaaS that writes to customers' ADO generates
    support conversations shaped like incidents. Read-only (validate, plan, audit) is
    cheap to support; write is not. Consider free = read-only, paid = apply.
@@ -283,15 +309,15 @@ Work packages, not calendar.
 |---|---|---|
 | 0 — decide and spike | the three decisions in ADRs; repo, solution and architecture tests; `Connections` end-to-end against a real organisation, proving the identity story | 3 |
 | 1 — platform foundation | sign-in and sessions, tenancy, permissions, jobs, health, telemetry, mail, portal shell and navigation, build-as-plan, IaC and environments | 6–9 |
-| 2 — programs and read-only compliance | program store with versions, validate, compile, plan, scheduled audit, findings, consoles, read MCP tools — carries the engine port | 5–7 |
+| 2 — programs and read-only compliance | the program document and its versions, validation on write, resolve, plan, scheduled audit, findings, the consoles, read MCP tools, and the importer — carries the re-expressed rules | 6–8 |
 | 3 — write | apply through the action queue, approval, prune, run records, concurrency, drift notifications | 3–4 |
 | 4 — preflight | two-org gather, findings, rendered reports in the portal | 2–3 |
 | 5 — commercial | entitlement and tiers, licence keys, installed-instance package, billing | 3–4 |
-| Throughout | conformance fixture, docs/systems pages, architecture and browser tests | — |
+| Throughout | the cutover corpus, docs/systems pages, architecture and browser tests | — |
 
-**22–30 work packages** to something you could charge for. Phase 1 is the price of a new
+**23–32 work packages** to something you could charge for. Phase 1 is the price of a new
 system and buys no governance feature on its own; Phase 2 is the long one because it
-carries the port. Phase 0 is small and answers whether the identity story works at all —
+carries the rules. Phase 0 is small and answers whether the identity story works at all —
 do not skip it, and do not start Phase 1 before it lands.
 
 ## What I would not build
@@ -336,13 +362,17 @@ the MCP tool list, run history, and the compliance trend over time.
 
 1. Free tier = read-only (validate, plan, audit) with apply as the paid line? Or does
    free include apply for one organisation?
-2. Storage-native authoring, git-backed, or both (decision 2)?
+2. Who may edit a program, who may publish a version, and who may apply one — one role,
+   or three?
 3. Name and home: new repository, and what the module prefix is —
    `NKDAgility.Governance.API.{Capability}.*` and
    `NKDAgility.Governance.Portal.{Capability}`, or something shorter? S1 means the
    listing of `system/` is the inventory, so this is worth one minute now.
-4. Is the PowerShell CLI still shipped and supported once the service exists, or does it
-   become the on-prem/CI path only?
+4. How is a change reviewed before it is published, now that there is no pull request —
+   an approval in the product, a two-person rule, or nothing at all?
+5. Does the MCP **author** structure as well as operate it ("add a delivery team under
+   Payments"), or is authoring a human surface and the MCP only plans, audits and
+   reports?
 5. Does the installed version run in the customer's Azure subscription (our IaC, their
    tenant) or genuinely on-prem with no Azure? The second is a different product.
 6. Does any Hub mechanism get *extracted* into a shared package later (the MCP tool

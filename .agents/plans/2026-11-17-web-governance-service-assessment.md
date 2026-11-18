@@ -330,33 +330,53 @@ do not skip it, and do not start Phase 1 before it lands.
 - **Kernels richer than the first slice needs.** Build Permissions and Jobs to the
   shape `Connections` and `Compliance` actually require, and let them grow.
 
-## UX sketch (2026-11-17)
+## UX sketch (2026-11-18)
 
-Nine screens drawn as a design canvas to make the shape discussable:
-Overview, Connect an organisation, Verify access, Programs, Program (authoring and
-versions), Plan, Apply, Findings and waivers, Preflight readiness. Brand is the naked
-Agility core with the Hub portal's layout: Bootstrap-weight cards and tables, a light
-sidebar with a purple active rule, purple headings, blue links, orange for warning and
-a dark red reserved for destruction.
+Ten screens on a design canvas, in four rows, to make the shape discussable. The first
+version of this sketch drew the front end as a file browser over `hierarchy.yaml` with
+line-numbered errors — the CLI with a sidebar — which Martin rejected. These screens
+assume the model above instead: the system holds the program, the API is its only
+writer, and the front end and the MCP are two faces of it.
 
-Rules the screens assert, which are design positions rather than settled decisions:
+| Row | Screens |
+|---|---|
+| Connect | Overview · Connect an organisation · Verify access |
+| Author | Programs · **Structure editor** · Plan |
+| Assert | Apply · Findings and waivers · Preflight readiness |
+| Reach | **MCP** |
+
+Brand is the naked Agility core with the Hub portal's layout: Bootstrap-weight cards and
+tables, a light sidebar with a purple active rule, purple headings, blue links, orange
+for warning, a dark red reserved for destruction.
+
+Rules the screens assert — design positions, not settled decisions:
 
 | In the UI | The rule it asserts |
 |---|---|
+| The structure is a tree of nodes with an inspector, not a document in a text box | the front end edits the program through the API; nobody hand-writes the stored format |
+| A refusal sits on the field that caused it, saying what was not saved | validation happens on write, so there is nothing to "build" and no line number to point at |
+| A node's code is shown and cannot be edited | the code is the identity a rename survives |
+| "What the system stores" shows the YAML read-only, with Export beside it | the stored format is one document in the storage account, and it is also the import/export format — readable, but not the editing surface |
+| A program has a published version and a draft, and the draft cannot be published while a refusal stands | nothing is ever measured against a draft |
+| Programs offers import-once and export-always, and no repository connection | git is not a source of truth; leaving is not a migration project |
 | Identity is step 2 of connecting, before anything else | the identity mode decides what can be scheduled and whose name is on a change, so it is a first-class choice, not a settings page |
-| Verify access lists every permission with "if it stays missing" | `doctor` becomes the onboarding wizard; a missing permission narrows the product rather than blocking it |
-| Plan carries a read-only badge and a "nothing here has happened" line | the plan/apply boundary is stated in the UI, not implied |
-| Prune is an unticked box on both the plan and the approval | never on by default, twice |
+| Verify access lists every permission with "if it stays missing" | today's `doctor` probe becomes the onboarding wizard; a missing permission narrows the product rather than blocking it |
+| Plan carries a read-only badge and a "nothing here has happened" line | the plan/apply boundary is stated, not implied |
+| Prune is an unticked box on both the plan and the approval, and absent from the MCP | never on by default, twice — and never an agent's decision |
 | The approval names the removals in words before the button | a destructive change is described, not counted |
-| Apply shows steps, a log and a request id, and refuses what it cannot do | long action through the job queue; refuse rather than half-finish |
-| A finding carries first-seen, an age and the version it was measured against | drift over time, not a snapshot |
+| Apply shows steps, a log and a request id, and refuses what it cannot do | a long action goes through the job queue and returns Pending; refuse rather than half-finish |
+| A finding carries first-seen, an age and the published version it was measured against | drift over time, not a snapshot |
 | A waiver requires an owner, a reason and an expiry | no permanent exceptions; the finding returns with its original date |
 | Preflight separates "gathered 4 days ago" from "re-analyse offline" | the data-then-analysis split is visible to the operator |
 | One prose block in the preflight report, marked as the only hand-written part | the renderer owns every table |
+| The MCP page lists tools by the outcome they reach, with their write hints and the permission each needs | the agent face reaches what the front end reaches, with the same permissions and refusals, and holds no rule of its own |
+| History rows are marked "(via MCP)", refusals included | one history whichever face acted; a refused attempt is worth recording |
 
 Canvas: https://claude.ai/artifact/ToJBadHAj9JeMfz4W98yRE (private).
-Not drawn: tenancy and people, tier and licence keys, the installed-instance console,
-the MCP tool list, run history, and the compliance trend over time.
+Not drawn: the account and its people, who may edit versus publish versus apply, the
+installed-instance console, run history, the roles / tags / cadence tabs, and the
+compliance trend over time. The tier card on the Overview carries placeholders, not
+invented limits.
 
 ## Open questions for Martin
 

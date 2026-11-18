@@ -347,6 +347,7 @@ writer, and the front end and the MCP are two faces of it.
 | Author | Programs · **Structure editor** · **Add a node** · **Roles and permissions** · **Members** · Plan |
 | Assert | Apply · Findings and waivers · Preflight readiness |
 | Reach | **MCP** |
+| Ask and approve | **Ask for something** · **Approvals** |
 
 Brand is the naked Agility core with the Hub portal's layout: Bootstrap-weight cards and
 tables, a light sidebar with a purple active rule, purple headings, blue links, orange
@@ -382,13 +383,22 @@ Rules the screens assert — design positions, not settled decisions:
 | Nothing is removed while any desired person cannot be resolved | a typo can never strip a group |
 | An Entra group can be listed but is never created, edited or emptied | we manage Azure DevOps groups and their membership, and stop there |
 | Program-wide levers (read-only rollout, curated creation) say "this reaches every team at once" | a blast radius is stated before it is chosen |
+| The requester's sidebar holds asking and nothing else, and says changing is someone else's job | who you are is legible in the navigation, not discovered through disabled buttons |
+| The request form asks *why* (required) and *until when* (optional, and pressed) | the reason is what an auditor reads a year later; the expiry is what stops access outliving the work |
+| "If this is approved" spells out what the requester would gain, who decides, and when it goes live | the person asking is told the consequence too, not just the person deciding |
+| A requester sees their own access and no one else's | personal data is not a side effect of asking for something |
+| The requester is told when it is **live**, not only when it is approved | approval is not the event they care about |
+| The steward's panel states what would change *and* what would not | an approval nobody understands is a rubber stamp |
+| Checks run before the decision, and a request that cannot be approved says so in the queue | never ask someone to approve what the API would refuse |
+| Declining requires a reason, and the requester reads it | a silent no sends them to Teams, which is what this is competing with |
+| "Approving edits the draft, not Azure DevOps" is on the approve panel | approval, publication and apply stay three separate acts |
+| Requests are routed by whoever holds `admin` on the node or above, and the sidebar says why it came to you | the structure already knows who owns what; no second org chart |
 
 Canvas: https://claude.ai/artifact/ToJBadHAj9JeMfz4W98yRE (private).
-Not drawn: **the requester and the steward** — no ask-for-access or ask-for-a-tag form,
-and only a teaser of the approval queue (see the personas); the account and its people;
-the installed-instance console; run history; the tags and cadence tabs; export and
-point-in-time for an auditor; and the compliance trend over time. The tier card on the
-Overview carries placeholders, not invented limits.
+Not drawn: the account and its people; who may edit versus publish versus apply; the
+installed-instance console; run history; the tags and cadence tabs; an auditor's export
+and point-in-time view; and the compliance trend over time. The tier card on the Overview
+carries placeholders, not invented limits.
 
 ## Personas (2026-11-18)
 

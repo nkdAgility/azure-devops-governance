@@ -196,11 +196,20 @@ On the canvas (https://claude.ai/artifact/ToJBadHAj9JeMfz4W98yRE):
 | Persona | Screens |
 |---|---|
 | 1 — structure operator | Programs, Structure editor, Add a node, Roles, Members — **drawn** |
-| 2 — requester | **nothing.** No ask-for-access, no ask-for-a-tag, no "my requests" |
-| 3 — program steward | **a teaser only** — two request rows on the Members page |
+| 2 — requester | Ask for something — **drawn.** Four asks, a required *why*, an optional *until when*, "if this is approved" in four steps, and My requests showing waiting / approved-and-live / declined-with-the-reason |
+| 3 — program steward | Approvals — **drawn.** The queue oldest-first, one request open with what would change and what would not, the checks that ran before the decision, the expiry choice, approve or decline-with-a-reason, and recently decided |
 | 4 — auditor | Findings and waivers — **partly.** No trend, no export, no point-in-time, no approval trail |
 | 5 — release operator | Plan, Apply — **drawn** |
 
-The next drawing worth doing is persona 2 and 3 together: the request form, and the
-queue it lands in. They are the two the engine has never had, and the two that decide
-whether this is a product or an operator's console.
+Two things the drawing settled, which were not obvious before it:
+
+- **The requester gets their own chrome.** Their sidebar holds asking and nothing else,
+  and says so in a sentence. Who you are should be legible from the navigation rather
+  than discovered by finding every button disabled.
+- **The requester needs the consequence too**, not just the approver: what they would
+  gain, who decides, when it goes live, and when it ends. The screen tells them before
+  they send it, which is also the cheapest way to stop requests nobody meant to make.
+
+The next drawing worth doing is persona 4's: the trend, the export and the point-in-time
+view. Of the five, the auditor is now the one with the biggest gap between what they need
+and what exists — and the one whose satisfaction is the whole claim of the product.

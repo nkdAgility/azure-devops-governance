@@ -77,6 +77,22 @@ function Import-GovernanceSource {
         if ($parsed -and $parsed.reporting) { $sourceReporting = $parsed.reporting }
         if ($parsed -and $parsed.scope)     { $sourceScope     = $parsed.scope }
         if ($parsed -and $parsed.reports)   { $sourceReports   = $parsed.reports }
+
+        # migrationConfig: the entry's migration query lives in the dataset's
+        # own Azure DevOps Migration Tools config, which is the record of truth
+        # for what moves. Its query becomes the entry's scope here, so every
+        # consumer downstream sees one shape. Both on one entry is ambiguous.
+        if ($sources) {
+            foreach ($code in @($sources.Keys)) {
+                $src = $sources[$code]
+                if (-not $src -or -not $src.migrationConfig) { continue }
+                if ($src.scope) { throw "sources.yaml '$code' has both 'scope' and 'migrationConfig'. The query belongs in one place: keep migrationConfig and remove scope." }
+                $cfgPath = [string]$src.migrationConfig
+                if (-not [System.IO.Path]::IsPathRooted($cfgPath)) { $cfgPath = [System.IO.Path]::GetFullPath((Join-Path $ProgramPath $cfgPath)) }
+                $src.scope = Get-GovernanceMigrationConfigScope -Path $cfgPath -Code $code
+                $src.migrationConfigPath = $cfgPath
+            }
+        }
     }
 
     $bytes  = [System.Text.Encoding]::UTF8.GetBytes($manifestRaw + $hierarchyRaw + $accessRaw + $membersRaw + $taxonomyRaw + $systemsRaw + $sourcesRaw)

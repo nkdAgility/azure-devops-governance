@@ -398,6 +398,26 @@ family collapses to **one finding**, carrying its distinct-tag count, its
 work-item count and examples, instead of one finding per tag. What is left is
 the vocabulary a team actually has to decide about.
 
+### Keep the query in the migration config
+
+When each dataset has its own Azure DevOps Migration Tools configuration, that
+file is the record of what moves. Point the entry at it instead of repeating
+the query:
+
+```yaml
+sources:
+  PTL-RGM:
+    org: slb1-swt
+    project: Petrel
+    areaPath: Petrel\Reservoir Geomechanics
+    migrationConfig: ../../../migrations/01-x/workitems/configuration-workitems-PTL-RGM.json
+```
+
+Preflight uses the `WIQLQuery` of the config's one enabled
+`TfsWorkItemMigrationProcessor`, and its top-level `_label` as the scope label.
+The path is relative to the program folder. An entry may have `scope:` or
+`migrationConfig:`, not both.
+
 ### One report for an owner of several areas
 
 Some owners bring more than one area: a domain, its plug-ins and an engine that

@@ -1069,3 +1069,65 @@ Describe 'Combined preflight reports (sources.yaml reports:)' {
         }
     }
 }
+
+Describe 'sources.yaml migrationConfig (the query lives in the migration config)' {
+
+    BeforeAll {
+        $script:mcDir = Join-Path ([System.IO.Path]::GetTempPath()) "gov-mc-$([guid]::NewGuid())"
+        New-Item -ItemType Directory -Path $script:mcDir | Out-Null
+        $script:writeCfg = {
+            param($name, $processors, $label)
+            $cfg = [ordered]@{ MigrationTools = [ordered]@{ Processors = $processors } }
+            if ($label) { $cfg = [ordered]@{ _label = $label } + $cfg }
+            $p = Join-Path $script:mcDir $name
+            $cfg | ConvertTo-Json -Depth 20 | Set-Content $p -Encoding utf8
+            $p
+        }
+    }
+    AfterAll { Remove-Item $script:mcDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+    It 'reads the one enabled work item processor query and the _label' {
+        $p = & $script:writeCfg 'ok.json' @(
+            @{ ProcessorType = 'TfsTeamSettingsProcessor'; Enabled = $true },
+            @{ ProcessorType = 'TfsWorkItemMigrationProcessor'; Enabled = $true; WIQLQuery = "SELECT [System.Id] FROM WorkItems WHERE [System.State] <> 'Removed'" }
+        ) 'Open work'
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ p = $p } {
+            param($p)
+            $s = Get-GovernanceMigrationConfigScope -Path $p
+            $s.query | Should -Be "SELECT [System.Id] FROM WorkItems WHERE [System.State] <> 'Removed'"
+            $s.label | Should -Be 'Open work'
+        }
+    }
+
+    It 'refuses a config with no query, two work item processors, or no file' {
+        $none = & $script:writeCfg 'none.json' @(@{ ProcessorType = 'TfsWorkItemMigrationProcessor'; Enabled = $true; WIQLQuery = '' }) $null
+        $two  = & $script:writeCfg 'two.json' @(
+            @{ ProcessorType = 'TfsWorkItemMigrationProcessor'; Enabled = $true; WIQLQuery = 'SELECT [System.Id] FROM WorkItems WHERE 1=1' },
+            @{ ProcessorType = 'TfsWorkItemMigrationProcessor'; Enabled = $true; WIQLQuery = 'SELECT [System.Id] FROM WorkItems WHERE 1=1' }) $null
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ none = $none; two = $two; dir = $script:mcDir } {
+            param($none, $two, $dir)
+            { Get-GovernanceMigrationConfigScope -Path $none } | Should -Throw '*empty WIQLQuery*'
+            { Get-GovernanceMigrationConfigScope -Path $two }  | Should -Throw '*exactly one enabled*found 2*'
+            { Get-GovernanceMigrationConfigScope -Path (Join-Path $dir 'nope.json') } | Should -Throw '*not found*'
+        }
+    }
+
+    It 'turns migrationConfig into the entry scope at load, relative to the program, and refuses both' {
+        $prog = Join-Path $script:mcDir 'prog'
+        Copy-Item (Join-Path $PSScriptRoot 'fixtures/programs/odyssey') $prog -Recurse
+        & $script:writeCfg 'fnd.json' @(@{ ProcessorType = 'TfsWorkItemMigrationProcessor'; Enabled = $true; WIQLQuery = "SELECT [System.Id] FROM WorkItems WHERE [System.AreaPath] UNDER 'LegacyPortal\Foundation'" }) 'Foundation' | Out-Null
+        $yaml = "sources:`n  PTL-FND:`n    org: legacy-org`n    project: LegacyPortal`n    areaPath: LegacyPortal\Foundation`n    migrationConfig: ../fnd.json`n"
+        Set-Content (Join-Path $prog 'sources.yaml') $yaml -Encoding utf8
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ prog = $prog } {
+            param($prog)
+            $src = Import-GovernanceSource -ProgramPath $prog
+            $src.Sources['PTL-FND'].scope.query | Should -Match "UNDER 'LegacyPortal\\Foundation'"
+            $src.Sources['PTL-FND'].scope.label | Should -Be 'Foundation'
+        }
+        Set-Content (Join-Path $prog 'sources.yaml') ($yaml + "    scope:`n      query: SELECT [System.Id] FROM WorkItems WHERE 1=1`n") -Encoding utf8
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ prog = $prog } {
+            param($prog)
+            { Import-GovernanceSource -ProgramPath $prog } | Should -Throw "*both 'scope' and 'migrationConfig'*"
+        }
+    }
+}

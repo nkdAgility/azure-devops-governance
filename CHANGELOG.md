@@ -17,6 +17,14 @@ previously left alone, without a line of consumer code changing.
 
 ## [Unreleased]
 
+### Added (query from the migration config)
+
+- **`sources.yaml migrationConfig:`** points an entry at the dataset's Azure
+  DevOps Migration Tools configuration, and preflight takes the query from its
+  one enabled `TfsWorkItemMigrationProcessor` `WIQLQuery` (label from a
+  top-level `_label`). The config is the record of what moves, so the query is
+  kept once. An entry with both `scope:` and `migrationConfig:` is refused.
+
 ### Added (combined preflight reports)
 
 - **`sources.yaml reports:`** combines several preflight nodes into one report

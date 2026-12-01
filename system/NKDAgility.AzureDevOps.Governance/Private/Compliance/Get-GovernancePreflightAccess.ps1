@@ -114,36 +114,53 @@ function Get-GovernancePreflightAccess {
         }
     }
 
-    # group subject descriptor -> list of @{ upn; name } (users, nested groups expanded)
-    $groupCache = @{}
-    $gone = [System.Collections.Generic.HashSet[string]]::new()   # members that no longer exist
-    $expand = $null
-    $expand = {
-        param([string]$subject, $seen)
-        if ($groupCache.ContainsKey($subject)) { return $groupCache[$subject] }
-        if (-not $seen.Add($subject)) { return @() }
-        $users = [System.Collections.Generic.List[object]]::new()
-        $m = Invoke-AdoRest -OrgUrl $vssps -Path "_apis/graph/memberships/$([Uri]::EscapeDataString($subject))?direction=Down" -ApiVersion '7.1-preview.1'
-        foreach ($x in @($m.value)) {
-            $md = [string]$x.memberDescriptor
-            if ($md -match '^(aad|msa)\.') {
-                # A member the organisation no longer knows (a deleted account,
-                # VS403325) is not a person anyone can keep: count it, never
-                # fail the review on it. Any other failure still throws.
-                try { $u = Invoke-AdoRest -OrgUrl $vssps -Path "_apis/graph/users/$([Uri]::EscapeDataString($md))" -ApiVersion '7.1-preview.1' }
-                catch {
-                    if ("$_" -match 'VS403325') { [void]$gone.Add($md); continue }
-                    throw
-                }
-                if ($u.principalName -match '@') { $users.Add(@{ upn = [string]$u.principalName; name = [string]$u.displayName }) }
-            } elseif ($md -match '^(vssgp|aadgp)\.') {
-                foreach ($n in @(& $expand $md $seen)) { $users.Add($n) }
+    # Group expansion, cheap first: walk memberships only (one call per group)
+    # collecting user descriptors, and STOP as soon as a group passes the
+    # threshold — it is reported as a count, so its names are never needed.
+    # Names are looked up only for groups small enough to list, in batches.
+    # (The first version looked every user up one call at a time before it
+    # knew the group was too big to list: over an hour on one Visage area.)
+    $memberCache = @{}   # group subject -> @{ users = @(descriptors); broad = bool }
+    $collect = {
+        param([string]$subject)
+        if ($memberCache.ContainsKey($subject)) { return $memberCache[$subject] }
+        $users  = [System.Collections.Generic.HashSet[string]]::new()
+        $seenG  = [System.Collections.Generic.HashSet[string]]::new()
+        $queue  = [System.Collections.Generic.Queue[string]]::new()
+        $queue.Enqueue($subject)
+        $broad = $false
+        while ($queue.Count -and -not $broad) {
+            $g = $queue.Dequeue()
+            if (-not $seenG.Add($g)) { continue }
+            $m = Invoke-AdoRest -OrgUrl $vssps -Path "_apis/graph/memberships/$([Uri]::EscapeDataString($g))?direction=Down" -ApiVersion '7.1-preview.1'
+            foreach ($x in @($m.value)) {
+                $md = [string]$x.memberDescriptor
+                if ($md -match '^(aad|msa)\.') { [void]$users.Add($md) }
+                elseif ($md -match '^(vssgp|aadgp)\.') { $queue.Enqueue($md) }
+            }
+            if ($users.Count -gt $BroadThreshold) { $broad = $true }
+        }
+        $memberCache[$subject] = @{ users = @($users); broad = $broad }
+        return $memberCache[$subject]
+    }
+    $userCache = @{}   # user subject descriptor -> @{ upn; name } or $null (deleted)
+    $resolveUsers = {
+        param([string[]]$subjects)
+        $need = @($subjects | Where-Object { -not $userCache.ContainsKey($_) })
+        for ($i = 0; $i -lt $need.Count; $i += 50) {
+            $batch = $need[$i..([Math]::Min($i + 49, $need.Count - 1))]
+            $r = Invoke-AdoRest -OrgUrl $vssps -Path "_apis/identities?subjectDescriptors=$([Uri]::EscapeDataString($batch -join ','))"
+            $j = 0
+            foreach ($id in @($r.value)) {
+                $d = $batch[$j]; $j++
+                $acct = if ($id -and $id.properties.Account) { [string]$id.properties.Account.'$value' } else { '' }
+                # A member the organisation no longer knows comes back empty: it
+                # is not a person anyone can keep, so it is counted, not listed.
+                $userCache[$d] = if ($acct -match '@') { @{ upn = $acct; name = [string]$id.providerDisplayName } } else { $null }
+                if (-not $userCache[$d]) { [void]$gone.Add($d) }
             }
         }
-        $groupCache[$subject] = @($users)
-        return $groupCache[$subject]
     }
-
     $people = [ordered]@{}   # upn -> @{ name; grants = list of @{ on; level; via } }
     $groups = [System.Collections.Generic.List[object]]::new()
     $record = {
@@ -159,12 +176,14 @@ function Get-GovernancePreflightAccess {
                 $people[$id.upn].grants.Add([ordered]@{ on = $on; level = $level; via = 'direct grant' })
                 continue
             }
-            $members = @(& $expand $id.subject ([System.Collections.Generic.HashSet[string]]::new()))
-            $unique  = @($members | ForEach-Object { $_.upn } | Sort-Object -Unique)
-            if ($unique.Count -gt $BroadThreshold) {
-                $groups.Add([ordered]@{ on = $on; group = $id.name; level = $level; members = $unique.Count })
+            $c = & $collect $id.subject
+            if ($c.broad) {
+                # Stopped early: the count is "more than the threshold", not exact.
+                $groups.Add([ordered]@{ on = $on; group = $id.name; level = $level; members = "more than $BroadThreshold" })
                 continue
             }
+            & $resolveUsers $c.users
+            $members = @($c.users | ForEach-Object { $userCache[$_] } | Where-Object { $_ })
             foreach ($u in $members) {
                 if (-not $people.Contains($u.upn)) { $people[$u.upn] = [ordered]@{ name = $u.name; grants = [System.Collections.Generic.List[object]]::new() } }
                 if (@($people[$u.upn].grants | Where-Object { $_.on -eq $on -and $_.via -eq $id.name }).Count -eq 0) {

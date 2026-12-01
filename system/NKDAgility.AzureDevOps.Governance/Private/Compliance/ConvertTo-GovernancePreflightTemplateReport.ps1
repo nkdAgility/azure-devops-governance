@@ -83,7 +83,7 @@ function Get-GovernancePreflightModel {
             present   = $true
             people    = @($rows | Sort-Object @{ Expression = { $order[$_.decision] } }, @{ Expression = { $_.name } })
             add       = @(foreach ($a in @($Data.access.after)) { if ($a -and -not $todayUpns.ContainsKey([string]$a.upn)) { [ordered]@{ upn = & $vis $a.upn; after = $afterBy[[string]$a.upn] } } })
-            groups    = @(@($Data.access.today.groups) | Where-Object { $_ } | ForEach-Object { [ordered]@{ group = & $vis $_.group; level = $_.level; on = & $vis $_.on; members = [long]$_.members } })
+            groups    = @(@($Data.access.today.groups) | Where-Object { $_ } | ForEach-Object { [ordered]@{ group = & $vis $_.group; level = $_.level; on = & $vis $_.on; members = [string]$_.members } })
             undecided = @($rows | Where-Object { $_.decision -eq 'to decide' }).Count
             broadThreshold = [long]$Data.access.today.broadThreshold
         }

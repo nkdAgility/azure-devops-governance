@@ -360,7 +360,7 @@ function ConvertTo-GovernancePreflightReport {
         $broad = @($data.access.today.groups | Where-Object { $_ })
         if ($broad.Count) {
             $L.Add("Groups with more than $(& $n $data.access.today.broadThreshold) people are counted, not listed:"); $L.Add('')
-            & $table @('Group', 'Access', 'People') @(foreach ($g in $broad) { , @($g.group, "$($g.level) on $($g.on)", (& $n $g.members)) })
+            & $table @('Group', 'Access', 'People') @(foreach ($g in $broad) { , @($g.group, "$($g.level) on $($g.on)", $(if ($g.members -is [string]) { $g.members } else { & $n $g.members })) })
         }
     }
     if ($data.Contains('repoReview') -and $data.repoReview) {

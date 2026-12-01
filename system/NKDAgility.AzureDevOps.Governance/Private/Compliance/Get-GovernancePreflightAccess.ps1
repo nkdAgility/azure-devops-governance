@@ -38,17 +38,34 @@ function Get-GovernanceAreaSecurityToken {
 }
 
 function Get-GovernanceEffectiveAccess {
-    <# Every identity with an effective level on a token: the identities with an
-       entry on the token or any ancestor token, asked for their EFFECTIVE allow
-       on the token itself (inheritance included). Returns descriptor -> level. #>
+    <# Identities with access on a token -> level.
+       -ExplicitOnly (with -WriteOnly, Martin 2026-12-01: "only people that have
+       explicit write access, not inherited"): only the entries set ON the token
+       itself, judged by their own allow and deny bits — nothing inherited from
+       a parent path or a project-wide grant.
+       Otherwise: every identity with an entry on the token or an ancestor,
+       judged by its EFFECTIVE allow on the token (inheritance included). #>
     [CmdletBinding()]
-    param([string]$OrgUrl, [string]$NamespaceId, [string]$Token, [string[]]$AncestorTokens, [ValidateSet('area', 'repo')][string]$Kind)
+    param([string]$OrgUrl, [string]$NamespaceId, [string]$Token, [string[]]$AncestorTokens, [ValidateSet('area', 'repo')][string]$Kind,
+          [switch]$WriteOnly, [switch]$ExplicitOnly)
+    $keep = { param($level) $level -and (-not $WriteOnly -or $level -in 'edit work items', 'contribute', 'administer') }
+    $out = @{}
+    if ($ExplicitOnly) {
+        $r = Invoke-AdoRest -OrgUrl $OrgUrl -Path "_apis/accesscontrollists/$NamespaceId`?token=$([Uri]::EscapeDataString($Token))&includeExtendedInfo=false&recurse=false"
+        foreach ($l in @($r.value)) {
+            if ([string]$l.token -ne $Token) { continue }
+            foreach ($p in $l.acesDictionary.PSObject.Properties) {
+                $level = ConvertTo-GovernanceAccessLevel -Kind $Kind -Allow ([long]$p.Value.allow -band (-bnot [long]$p.Value.deny))
+                if (& $keep $level) { $out[$p.Name] = $level }
+            }
+        }
+        return $out
+    }
     $descs = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($t in @($AncestorTokens) + @($Token)) {
         $r = Invoke-AdoRest -OrgUrl $OrgUrl -Path "_apis/accesscontrollists/$NamespaceId`?token=$([Uri]::EscapeDataString($t))&includeExtendedInfo=false&recurse=false"
         foreach ($l in @($r.value)) { foreach ($p in $l.acesDictionary.PSObject.Properties) { [void]$descs.Add($p.Name) } }
     }
-    $out = @{}
     $all = @($descs)
     for ($i = 0; $i -lt $all.Count; $i += 50) {
         $batch = $all[$i..([Math]::Min($i + 49, $all.Count - 1))]
@@ -56,16 +73,13 @@ function Get-GovernanceEffectiveAccess {
             [Uri]::EscapeDataString($batch -join ',') + '&includeExtendedInfo=true&recurse=false')
         foreach ($l in @($r.value)) {
             foreach ($p in $l.acesDictionary.PSObject.Properties) {
-                $eff = [long]$p.Value.extendedInfo.effectiveAllow
-                $deny = [long]$p.Value.extendedInfo.effectiveDeny
-                $level = ConvertTo-GovernanceAccessLevel -Kind $Kind -Allow ($eff -band (-bnot $deny))
-                if ($level) { $out[$p.Name] = $level }
+                $level = ConvertTo-GovernanceAccessLevel -Kind $Kind -Allow ([long]$p.Value.extendedInfo.effectiveAllow -band (-bnot [long]$p.Value.extendedInfo.effectiveDeny))
+                if (& $keep $level) { $out[$p.Name] = $level }
             }
         }
     }
     return $out
 }
-
 function Get-GovernancePreflightAccess {
     <#
         .SYNOPSIS
@@ -85,7 +99,9 @@ function Get-GovernancePreflightAccess {
         [Parameter(Mandatory)][string]$Project,
         [Parameter(Mandatory)][string]$AreaPath,            # '\Project\Node'
         [object[]]$Repos = @(),                             # claimed repos: @{ name; id }
-        [int]$BroadThreshold = 50
+        [int]$BroadThreshold = 50,
+        [switch]$WriteOnly,           # list only people who can change things: edit work items, contribute or administer
+        [switch]$ExplicitOnly         # only access set on the area or repo itself, never inherited
     )
 
     $vssps = ($OrgUrl.TrimEnd('/') -replace '^https://dev\.azure\.com/', 'https://vssps.dev.azure.com/')
@@ -197,13 +213,13 @@ function Get-GovernancePreflightAccess {
     $parts     = $areaToken -split ':(?=vstfs)'
     $ancestors = @(for ($i = 1; $i -lt $parts.Count; $i++) { ($parts[0..($i - 1)]) -join ':' })
     & $record "area $AreaPath" (Get-GovernanceEffectiveAccess -OrgUrl $OrgUrl -NamespaceId $script:PreflightCssNamespace `
-        -Token $areaToken -AncestorTokens $ancestors -Kind 'area')
+        -Token $areaToken -AncestorTokens $ancestors -Kind 'area' -WriteOnly:$WriteOnly -ExplicitOnly:$ExplicitOnly)
 
     # ── each claimed repository ───────────────────────────────────────────────
     foreach ($repo in @($Repos | Where-Object { $_ -and $_.id })) {
         $projToken = "repoV2/$($proj.id)"
         & $record "repo $($repo.name)" (Get-GovernanceEffectiveAccess -OrgUrl $OrgUrl -NamespaceId $script:PreflightGitNamespace `
-            -Token "$projToken/$($repo.id)" -AncestorTokens @('repoV2', $projToken) -Kind 'repo')
+            -Token "$projToken/$($repo.id)" -AncestorTokens @('repoV2', $projToken) -Kind 'repo' -WriteOnly:$WriteOnly -ExplicitOnly:$ExplicitOnly)
     }
 
     $peopleOut = foreach ($upn in @($people.Keys | Sort-Object)) {
@@ -211,6 +227,8 @@ function Get-GovernancePreflightAccess {
     }
     return [ordered]@{
         broadThreshold = $BroadThreshold
+        writeOnly      = [bool]$WriteOnly
+        explicitOnly   = [bool]$ExplicitOnly
         goneMembers    = $gone.Count
         people         = @($peopleOut)
         groups         = @($groups | Sort-Object { $_.on }, { -[long]$_.members }, { $_.group })

@@ -170,7 +170,7 @@ function Invoke-GovernancePreflight {
                 $data = Get-GovernancePreflightData -Code $nodeCode -Source $src -Slice $slice `
                     -Program ([string]$resolved.program) -TargetOrgUrl $targetOrgUrl -TargetProject $targetProject `
                     -Scope (& $scopeFor $nodeCode) -Roles $roles -RepoClaimsByName $repoClaimsByName -RepoMap $repoMap `
-                    -AccessReview:([bool]$source.SourceAccessReview)
+                    -AccessReview:([bool]$source.SourceAccessReview) -AccessWriteOnly:([string]$source.SourceAccessReview -eq 'write')
                 # Only a complete gather may replace the previous data file.
                 $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $dataPath -Encoding utf8
                 Write-Host "  [info]    data written to: $dataPath ($($data.workItems.count) work item(s), $(@($data.areas).Count) area path(s), $(@($data.tags.Keys).Count) tag(s))" -ForegroundColor DarkCyan

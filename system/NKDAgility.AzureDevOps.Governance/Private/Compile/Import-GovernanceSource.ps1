@@ -79,7 +79,7 @@ function Import-GovernanceSource {
         if ($parsed -and $parsed.reporting) { $sourceReporting = $parsed.reporting }
         if ($parsed -and $parsed.scope)     { $sourceScope     = $parsed.scope }
         if ($parsed -and $parsed.reports)   { $sourceReports   = $parsed.reports }
-        if ($parsed -and $parsed.Contains('accessReview')) { $sourceAccessReview = [bool]$parsed.accessReview }
+        if ($parsed -and $parsed.Contains('accessReview')) { $sourceAccessReview = if ([string]$parsed.accessReview -eq 'write') { 'write' } else { [bool]$parsed.accessReview } }
         # repoMigration: the repo migration config (source repo -> target name,
         # Sync). With hierarchy.yaml repos: (which team owns which target repo)
         # it says which source repos are each team's — nothing is guessed.

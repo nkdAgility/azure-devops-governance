@@ -40,7 +40,8 @@ function Get-GovernancePreflightData {
         [object]$Roles = $null,   # access.yaml roles: role -> @{ boards; repos; pipelines; queries; ... }
         [hashtable]$RepoClaimsByName = @{},   # source repo name -> @(codes) owning it (hierarchy repos: via the repo map)
         [hashtable]$RepoMap = $null,         # target repo name -> @{ source; move } (sources.yaml repoMigration)
-        [switch]$AccessReview     # gather who has access today and the repo review
+        [switch]$AccessReview,    # gather who has access today and the repo review
+        [switch]$AccessWriteOnly  # list only people with write access
     )
 
     $srcOrgUrl   = ConvertTo-AdoOrgUrl -Org ([string]$Source.org)
@@ -123,7 +124,7 @@ function Get-GovernancePreflightData {
             }
             $repoReview = [ordered]@{ asked = $asked; claims = $claimRows; unclaimed = $unclaimed }
           }            $accessToday = Get-GovernancePreflightAccess -OrgUrl $srcOrgUrl -Project $srcProject -AreaPath $srcAreaRoot `
-                -Repos @($claimRows | Where-Object { $_.exists } | ForEach-Object { @{ name = $_.name; id = $_.id } })
+                -Repos @($claimRows | Where-Object { $_.exists } | ForEach-Object { @{ name = $_.name; id = $_.id } }) -WriteOnly:$AccessWriteOnly -ExplicitOnly:$AccessWriteOnly
         }
     } finally { Exit-AdoOrgAuth -State $authState }
 

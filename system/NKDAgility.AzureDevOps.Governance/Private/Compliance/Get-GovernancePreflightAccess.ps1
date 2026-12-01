@@ -114,10 +114,10 @@ function Get-GovernancePreflightAccess {
         }
     }
 
-    # Group expansion, cheap first: walk memberships only (one call per group)
-    # collecting user descriptors, and STOP as soon as a group passes the
-    # threshold — it is reported as a count, so its names are never needed.
-    # Names are looked up only for groups small enough to list, in batches.
+    # Group expansion, cheap first: walk memberships only (one call per group,
+    # nested groups included) to get every user descriptor, so a large group's
+    # count is exact. Names are looked up only for groups small enough to list,
+    # in batches; a group over the threshold is reported by count alone.
     # (The first version looked every user up one call at a time before it
     # knew the group was too big to list: over an hour on one Visage area.)
     $memberCache = @{}   # group subject -> @{ users = @(descriptors); broad = bool }
@@ -129,7 +129,7 @@ function Get-GovernancePreflightAccess {
         $queue  = [System.Collections.Generic.Queue[string]]::new()
         $queue.Enqueue($subject)
         $broad = $false
-        while ($queue.Count -and -not $broad) {
+        while ($queue.Count) {
             $g = $queue.Dequeue()
             if (-not $seenG.Add($g)) { continue }
             $m = Invoke-AdoRest -OrgUrl $vssps -Path "_apis/graph/memberships/$([Uri]::EscapeDataString($g))?direction=Down" -ApiVersion '7.1-preview.1'
@@ -138,8 +138,8 @@ function Get-GovernancePreflightAccess {
                 if ($md -match '^(aad|msa)\.') { [void]$users.Add($md) }
                 elseif ($md -match '^(vssgp|aadgp)\.') { $queue.Enqueue($md) }
             }
-            if ($users.Count -gt $BroadThreshold) { $broad = $true }
         }
+        $broad = $users.Count -gt $BroadThreshold
         $memberCache[$subject] = @{ users = @($users); broad = $broad }
         return $memberCache[$subject]
     }
@@ -178,8 +178,7 @@ function Get-GovernancePreflightAccess {
             }
             $c = & $collect $id.subject
             if ($c.broad) {
-                # Stopped early: the count is "more than the threshold", not exact.
-                $groups.Add([ordered]@{ on = $on; group = $id.name; level = $level; members = "more than $BroadThreshold" })
+                $groups.Add([ordered]@{ on = $on; group = $id.name; level = $level; members = @($c.users).Count })
                 continue
             }
             & $resolveUsers $c.users
@@ -214,7 +213,7 @@ function Get-GovernancePreflightAccess {
         broadThreshold = $BroadThreshold
         goneMembers    = $gone.Count
         people         = @($peopleOut)
-        groups         = @($groups | Sort-Object { $_.on }, { $_.group })
+        groups         = @($groups | Sort-Object { $_.on }, { -[long]$_.members }, { $_.group })
     }
 }
 

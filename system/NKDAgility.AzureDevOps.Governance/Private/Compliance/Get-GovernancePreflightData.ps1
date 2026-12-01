@@ -90,6 +90,10 @@ function Get-GovernancePreflightData {
         $accessToday = $null
         $repoReview  = $null
         if ($AccessReview) {
+          # Repos are reviewed only where the entry names a claims file: a team
+          # spread over several nodes answers once, on one of them.
+          $claimRows = @()
+          if ($Source.Contains('repoClaims')) {
             $repoList = @(Invoke-AdoRest -OrgUrl $srcOrgUrl -Path "$([Uri]::EscapeDataString($srcProject))/_apis/git/repositories?includeHidden=true").value
             $byName   = @{}; foreach ($r in $repoList) { $byName[[string]$r.name] = $r }
             $claims   = $Source.repoClaimList
@@ -118,6 +122,7 @@ function Get-GovernancePreflightData {
                 claims    = $claimRows
                 unclaimed = $unclaimed
             }
+          }
             $accessToday = Get-GovernancePreflightAccess -OrgUrl $srcOrgUrl -Project $srcProject -AreaPath $srcAreaRoot `
                 -Repos @($claimRows | Where-Object { $_.exists } | ForEach-Object { @{ name = $_.name; id = $_.id } })
         }

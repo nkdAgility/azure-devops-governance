@@ -17,6 +17,17 @@ previously left alone, without a line of consumer code changing.
 
 ## [Unreleased]
 
+### Added (combined preflight reports)
+
+- **`sources.yaml reports:`** combines several preflight nodes into one report
+  for an owner whose work comes from more than one area. Members are gathered
+  and analysed as before; their data is merged and the same analysis runs once
+  more under the report's code, which `preflight-report` renders like any node
+  (fixed layout and ADR-014 template alike). `preflight -Code <report>` runs
+  the members, then the combination.
+- **A source entry may name a coded sideload area** (`short:` on a `sideload:`
+  node): the slice is that area's subtree and the teams that sideload it.
+
 ### Added (read-only rollout)
 
 - **`access.yaml writeAccess: false`** downgrades every governed grant (work

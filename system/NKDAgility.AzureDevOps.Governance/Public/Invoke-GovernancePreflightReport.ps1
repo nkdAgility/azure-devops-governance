@@ -25,7 +25,11 @@ function Invoke-GovernancePreflightReport {
     if (-not $source.Sources) {
         throw "No sources.yaml in '$ProgramPath' — nothing has been preflighted for this program."
     }
-    $codes = if ($Code) { @($Code) } else { @($source.Sources.Keys | Sort-Object) }
+    # Combined reports (sources.yaml reports:) render like any node, from the
+    # data and findings preflight wrote under the report's own code.
+    $reports = if ($source.SourceReports) { $source.SourceReports } else { @{} }
+    $codes = if ($Code) { @($Code) } else { @(@($source.Sources.Keys) + @($reports.Keys) | Sort-Object) }
+    $entryFor = { param($c) if ($reports.Contains($c)) { $reports[$c] } else { $source.Sources[$c] } }
     $program = Split-Path -Leaf $ProgramPath
     $root    = (Get-GovernancePreflightPaths -ResolvedPath $ResolvedPath -Program $program).Root
 
@@ -45,7 +49,7 @@ function Invoke-GovernancePreflightReport {
             ConvertTo-GovernancePreflightTemplateReport -DataPath $paths.Data -FindingsPath $paths.FindingsJson `
                 -DocumentPath (& $resolve $tpl.document) -SlotsPath (& $resolve $tpl.slots) `
                 -NotesPath $paths.Observations -OutputPath $paths.Report `
-                -AssetPrefix ([string]$tpl.assetPrefix) -Source $source.Sources[$c] -Reporting $source.SourceReporting
+                -AssetPrefix ([string]$tpl.assetPrefix) -Source (& $entryFor $c) -Reporting $source.SourceReporting
         } else {
             ConvertTo-GovernancePreflightReport -DataPath $paths.Data -FindingsPath $paths.FindingsJson `
                 -ObservationsPath $paths.Observations -OutputPath $paths.Report `

@@ -17,7 +17,7 @@ function Test-Governance {
     $issues = Test-ResolvedGovernance -Resolved $resolved
     $issues += Test-GovernanceAzManifest -Manifest $source.Manifest
     $issues += Test-GovernanceSources -Sources $source.Sources -Resolved $resolved -Labels $source.SourceLabels `
-        -Reporting $source.SourceReporting -Scope $source.SourceScope
+        -Reporting $source.SourceReporting -Scope $source.SourceScope -Reports $source.SourceReports
 
     # Owner references must resolve to a real team's product-qualified code (e.g. PTL-FND).
     $teamKeys = @($resolved.teams | Where-Object { $_.codePath } | ForEach-Object { $_.codePath })

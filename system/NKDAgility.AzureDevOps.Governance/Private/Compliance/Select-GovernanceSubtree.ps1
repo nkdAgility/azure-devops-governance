@@ -19,8 +19,27 @@ function Select-GovernanceSubtree {
 
     $root = @($Resolved.teams | Where-Object { $_.codePath -eq $Code })
     if ($root.Count -eq 0) {
-        $known = @($Resolved.teams | Where-Object { $_.codePath } | ForEach-Object { $_.codePath }) -join ', '
-        throw "No node with code '$Code' in the resolved model. Known codes: $known"
+        # A sideload area with a `short:` has a code but no team of its own: it
+        # is a second board area of the teams that sideload it. Preflight can
+        # still evaluate it (an incoming area that lands there), so the slice is
+        # that area's subtree, the sideloading teams (whose authored people are
+        # the ones who will work there) and no repos — repos belong to teams.
+        $area = @($Resolved.areaPaths | Where-Object { $_.code -eq $Code })
+        if ($area.Count -gt 0) {
+            $targetRoot = [string]$area[0].path
+            $loaders    = @($area[0].sideload | Where-Object { $_ })
+            return @{
+                Code       = $Code
+                TargetRoot = $targetRoot
+                Teams      = @($Resolved.teams | Where-Object { $_.scope -ne 'future' -and $_.codePath -in $loaders })
+                AreaPaths  = @($Resolved.areaPaths | Where-Object { $_.path -eq $targetRoot -or $_.path -like "$targetRoot\*" })
+                Repos      = @()
+                Tags       = $Resolved.tags
+            }
+        }
+        $known = @($Resolved.teams | Where-Object { $_.codePath } | ForEach-Object { $_.codePath }) +
+                 @($Resolved.areaPaths | Where-Object { $_.code } | ForEach-Object { $_.code })
+        throw "No node with code '$Code' in the resolved model. Known codes: $(($known | Sort-Object -Unique) -join ', ')"
     }
     $root = $root[0]
     if ($root.scope -eq 'future') {

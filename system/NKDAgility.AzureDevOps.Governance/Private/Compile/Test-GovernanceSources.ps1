@@ -58,6 +58,18 @@ function Test-GovernanceSources {
             scopeNote:           "appended to the 'Work items checked' cell"
             glossary:            "paragraph under the Summary table"
             observationsLead:    "line above the Observations fragment"
+
+        Optional top-level `reports:` combines several source entries into ONE
+        report, for an owner whose work comes from more than one area (a
+        domain, its plug-ins and an engine, say). Each node is preflighted as
+        usual; their data is merged and analysed once more under the report's
+        own code, and that code renders like any other node.
+
+          reports:
+            GEOMECHANICS:
+              name:  Reservoir Geomechanics      # what the report calls the owner
+              nodes: [PTL-RGM, PTL-GEO, VIS]     # sources entries, at least two
+              contacts: { migrationContact: Name, dataOwner: Name }   # optional
     #>
     [CmdletBinding()]
     param(
@@ -65,7 +77,8 @@ function Test-GovernanceSources {
         [Parameter(Mandatory)][object]$Resolved,
         [object]$Labels = $null,
         [object]$Reporting = $null,
-        [object]$Scope = $null
+        [object]$Scope = $null,
+        [object]$Reports = $null
     )
 
     $issues = @()
@@ -180,15 +193,44 @@ function Test-GovernanceSources {
 
     if (-not $Sources) { return $issues }
 
-    $teamCodes = @($Resolved.teams | Where-Object { $_.codePath } | ForEach-Object { $_.codePath })
+    # A source entry names a team, or a coded sideload area (a team's second
+    # board area that an incoming area lands on — Select-GovernanceSubtree).
+    $teamCodes = @($Resolved.teams | Where-Object { $_.codePath } | ForEach-Object { $_.codePath }) +
+                 @($Resolved.areaPaths | Where-Object { $_.code -and $_.kind -eq 'sideload' } | ForEach-Object { $_.code })
     $futureCodes = @($Resolved.teams | Where-Object { $_.scope -eq 'future' } | ForEach-Object { $_.codePath })
+
+    # reports: (combined reports) — one report for an owner of several nodes.
+    # Each key is a new code that names the report; nodes must be source entries.
+    if ($Reports) {
+        if ($Reports -isnot [System.Collections.IDictionary]) {
+            $issues += "sources.yaml reports must be a map keyed by report code"
+        } else {
+            foreach ($rc in @($Reports.Keys)) {
+                $rep = $Reports[$rc]
+                $at  = "sources.yaml reports '$rc'"
+                if ($rep -isnot [System.Collections.IDictionary]) { $issues += "$at must be a map with 'nodes'"; continue }
+                foreach ($k in @($rep.Keys)) {
+                    if ($k -notin 'name', 'nodes', 'contacts') { $issues += "$at '$k' is not a report field. Known: name, nodes, contacts" }
+                }
+                if ($Sources -and $Sources.Contains($rc)) { $issues += "$at uses a code that is also a sources entry; a report code must be its own" }
+                $nodes = @($rep['nodes'] | Where-Object { $_ })
+                if ($nodes.Count -lt 2) { $issues += "$at needs 'nodes' listing at least two sources entries" }
+                foreach ($n in $nodes) {
+                    if (-not $Sources -or -not $Sources.Contains([string]$n)) { $issues += "$at node '$n' has no sources entry" }
+                }
+                if (@($nodes | Sort-Object -Unique).Count -ne $nodes.Count) { $issues += "$at lists a node twice" }
+                if ($rep.Contains('name') -and $rep['name'] -isnot [string]) { $issues += "$at name must be a string" }
+                if ($rep.Contains('contacts') -and $rep['contacts'] -isnot [System.Collections.IDictionary]) { $issues += "$at contacts must be a map" }
+            }
+        }
+    }
 
     foreach ($code in @($Sources.Keys)) {
         $src = $Sources[$code]
         $at  = "sources.yaml '$code'"
 
         if ($code -notin $teamCodes) {
-            $issues += "$at does not resolve to a team codePath in the resolved model"
+            $issues += "$at does not resolve to a team codePath (or a coded sideload area) in the resolved model"
             continue
         }
         if ($code -in $futureCodes) {

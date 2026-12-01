@@ -28,6 +28,10 @@ function Get-GovernancePreflightModel {
     $orgName = { param($url) ([string]$url).TrimEnd('/') -replace '^.*/', '' }
 
     $srcRoot = [string]$Data.source.areaPath
+    # A combined report (Merge-GovernancePreflightData) has one root per member
+    # under a common areaPath; none of those roots is a sub-area.
+    $roots   = @(if ($Data.source.roots) { @($Data.source.roots | ForEach-Object { [string]$_ }) } else { $srcRoot })
+    $isRoot  = { param($p) [string]$p -in $roots }
     $parent  = $srcRoot.Substring(0, [Math]::Max(0, $srcRoot.LastIndexOf('\')))
     $rel     = { param($p) $p = [string]$p; if ($p -eq $srcRoot) { '' } elseif ($p.StartsWith("$srcRoot\")) { $p.Substring($srcRoot.Length + 1) } else { $p } }
     $short   = { param($p) $p = [string]$p; if ($parent -and $p.StartsWith("$parent\")) { $p.Substring($parent.Length + 1) } else { $p.TrimStart('\') } }
@@ -46,24 +50,30 @@ function Get-GovernancePreflightModel {
     $tagRows = @(foreach ($k in @($Data.tags.Keys)) { [ordered]@{ name = [string]$k; workItems = [long]$Data.tags[$k] } })
     $iterRows = @(foreach ($k in @($Data.iterations.Keys)) { [ordered]@{ path = [string]$k; leaf = ([string]$k -replace '^.*\\', ''); workItems = [long]$Data.iterations[$k] } })
 
+    # Combined: the paths are listed, each its own code span when the slot
+    # wraps the placeholder in backticks.
+    $parts = @($Data.parts | Where-Object { $_ })
+    $joinPaths = { param($list) ($list -join '`, `') }
     return [ordered]@{
         team = [ordered]@{
             code          = [string]$Data.node
-            name          = ($srcRoot -replace '^.*\\', '')
-            areaPath      = $srcRoot
+            name          = if ($Data.title) { [string]$Data.title } else { ($srcRoot -replace '^.*\\', '') }
+            areaPath      = if ($parts.Count) { & $joinPaths @($parts | ForEach-Object { [string]$_.sourceRoot }) } else { $srcRoot }
             sourceOrg     = (& $orgName $Data.source.org)
             sourceProject = [string]$Data.source.project
             targetOrg     = (& $orgName $Data.target.org)
             targetProject = [string]$Data.target.project
-            targetRoot    = [string]$Data.target.root
+            targetRoot    = if ($parts.Count) { & $joinPaths @($parts | ForEach-Object { [string]$_.targetRoot }) } else { [string]$Data.target.root }
         }
+        combined  = ($parts.Count -gt 0)
+        parts     = @($parts | ForEach-Object { [ordered]@{ node = [string]$_.node; sourceRoot = [string]$_.sourceRoot; targetRoot = [string]$_.targetRoot; workItems = [long]$_.workItems; label = [string]$_.label } })
         gathered  = $gathered.ToString('d MMMM yyyy', $inv)
         scope     = [ordered]@{ label = [string]$Data.scope.label; query = [string]$Data.scope.query }
         workItems = [long]$Data.workItems.count
         contacts  = $contacts
         areas     = [ordered]@{
             all      = $areas
-            subCount = @($areas | Where-Object { $_.source -ne $srcRoot }).Count
+            subCount = @($areas | Where-Object { -not (& $isRoot $_.source) }).Count
             inPlace  = @($areas | Where-Object { -not $orphanSources.ContainsKey($_.source) } | Sort-Object { $_.short })
             orphans  = (& $byWork @($areas | Where-Object { $orphanSources.ContainsKey($_.source) }) 'source')
             unmapped = @((& $of 'area.unmapped') | ForEach-Object { [ordered]@{ source = [string]$_.source; workItems = [long]$_.workItems } })

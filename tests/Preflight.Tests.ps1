@@ -946,3 +946,126 @@ Describe 'Write-GovernanceReport' {
         }
     }
 }
+
+Describe 'Combined preflight reports (sources.yaml reports:)' {
+
+    BeforeAll {
+        # A second member beside the PTL-FND fixture document: same orgs and
+        # projects, its own area, overlapping tags so the sums are visible.
+        $script:gpiData = [ordered]@{
+            schema     = 'nkdagility.governance.preflight-data/1'
+            gathered   = '2026-09-01T08:00:00Z'
+            program    = 'Odyssey'
+            node       = 'PTL-GPI'
+            target     = [ordered]@{ org = 'https://dev.azure.com/x'; project = 'Odyssey'; root = '\Odyssey\Portal\Platform\Graphics Pipeline' }
+            source     = [ordered]@{ org = 'https://dev.azure.com/legacy'; project = 'LegacyPortal'; areaPath = '\LegacyPortal\Graphics'; teams = @(); repoInclude = $null }
+            scope      = [ordered]@{ query = "SELECT [System.Id] FROM WorkItems WHERE [System.AreaPath] UNDER 'LegacyPortal\Graphics'"; label = 'Open graphics work' }
+            workItems  = [ordered]@{ count = 6 }
+            areas      = @([ordered]@{ source = '\LegacyPortal\Graphics'; target = '\Odyssey\Portal\Platform\Graphics Pipeline'; workItems = 6 })
+            tags       = [ordered]@{ 'Rogue' = 2; 'Shiny' = 4 }
+            iterations = [ordered]@{ 'LegacyPortal\2025' = 6 }
+            repos      = @()
+            population = [ordered]@{}
+            authored   = [ordered]@{
+                members    = @([ordered]@{ upn = 'alex@example.com'; group = 'PTL-FND-Contributors'; resolved = $true; suggestions = @() },
+                               [ordered]@{ upn = 'sam@example.com';  group = 'PTL-GPI-Contributors'; resolved = $true; suggestions = @() })
+                teamAdmins = @()
+            }
+        }
+    }
+
+    It 'merges member facts: sums, unions, every root kept, the oldest gather date' {
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ a = $script:fndData; b = $script:gpiData } {
+            param($a, $b)
+            $m = Merge-GovernancePreflightData -Code 'GFX' -Name 'Graphics and Foundation' -Data @($a, $b)
+            $m.node                   | Should -Be 'GFX'
+            $m.title                  | Should -Be 'Graphics and Foundation'
+            $m.workItems.count        | Should -Be 18
+            $m.tags['Rogue']          | Should -Be 9
+            $m.tags['Shiny']          | Should -Be 4
+            $m.iterations['LegacyPortal\2025'] | Should -Be 18
+            $m.source.areaPath        | Should -Be '\LegacyPortal'
+            $m.source.roots           | Should -Be @('\LegacyPortal\Foundation', '\LegacyPortal\Graphics')
+            $m.target.root            | Should -Be '\Odyssey\Portal\Platform'
+            @($m.areas).Count         | Should -Be 4
+            @($m.authored.members).Count | Should -Be 2   # alex is in both, counted once
+            $m.gathered               | Should -Match '^2026-09-01T08:00:00'
+            @($m.parts | ForEach-Object { $_.node }) | Should -Be @('PTL-FND', 'PTL-GPI')
+            $m.scope.query            | Should -Match '(?s)-- PTL-GPI: Open graphics work\nSELECT'
+        }
+    }
+
+    It 'refuses members that do not share a source organisation' {
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ a = $script:fndData; b = $script:gpiData } {
+            param($a, $b)
+            $other = $b | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable -Depth 20
+            $other.source.org = 'https://dev.azure.com/elsewhere'
+            { Merge-GovernancePreflightData -Code 'GFX' -Data @($a, $other) } | Should -Throw '*different source orgs*'
+        }
+    }
+
+    It 'analyses the merge once and renders one report, with each member root as a root' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) "gov-combined-$([guid]::NewGuid())"
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        try {
+            InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ resolved = $script:resolved; a = $script:fndData; b = $script:gpiData; dir = $dir } {
+                param($resolved, $a, $b, $dir)
+                $m = Merge-GovernancePreflightData -Code 'GFX' -Name 'Graphics and Foundation' -Data @($a, $b)
+                $slice = Merge-GovernancePreflightSlice -Code 'GFX' -Slices @(
+                    (Select-GovernanceSubtree -Resolved $resolved -Code 'PTL-FND'), (Select-GovernanceSubtree -Resolved $resolved -Code 'PTL-GPI'))
+                $slice.Tags = @{ sanctioned = @('Backlog'); disallowedPatterns = @() }
+                $r = Resolve-GovernancePreflightFindings -Data $m -Slice $slice
+                @($r.Findings | Where-Object { $_.check -eq 'tag.unsanctioned' -and $_.subject -eq 'Rogue' })[0].workItems | Should -Be 9
+                $m | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $dir 'odyssey-preflight-GFX-data.json') -Encoding utf8
+                Write-GovernanceReport -FindingObjects $r.Findings -InfoLines $r.Info -ProgramName 'Odyssey' -Project 'Odyssey' `
+                    -OrgUrl 'https://dev.azure.com/x' -Mode 'Preflight' -ReportPath (Join-Path $dir 'odyssey-preflight-GFX-findings.txt') 6>$null | Out-Null
+            }
+            $md = Get-Content (ConvertTo-GovernancePreflightReport -DataPath (Join-Path $dir 'odyssey-preflight-GFX-data.json') `
+                -FindingsPath (Join-Path $dir 'odyssey-preflight-GFX-findings.json')) -Raw
+            $md | Should -Match ([regex]::Escape('| **Team** | Graphics and Foundation (`GFX`) |'))
+            $md | Should -Match ([regex]::Escape('| **`PTL-GPI`** | `\LegacyPortal\Graphics` → `\Odyssey\Portal\Platform\Graphics Pipeline` — 6 work items |'))
+            $md | Should -Match '18 work items in all'
+            $md | Should -Match ([regex]::Escape('| 6 | `\LegacyPortal\Graphics` | the team root |'))
+            $md | Should -Match ([regex]::Escape('| 5 | `\LegacyPortal\Foundation` | the team root |'))
+            # two member roots, two real sub-areas
+            $md | Should -Match 'Area paths that fold to tags — \d+ of 2 sub-areas'
+        } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'validates reports: at least two known nodes, its own code, known fields' {
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ resolved = $script:resolved } {
+            param($resolved)
+            $src = @{
+                'PTL-FND' = @{ org = 'o'; project = 'LegacyPortal'; areaPath = 'LegacyPortal\Foundation' }
+                'PTL-GPI' = @{ org = 'o'; project = 'LegacyPortal'; areaPath = 'LegacyPortal\Graphics' }
+            }
+            Test-GovernanceSources -Sources $src -Resolved $resolved -Reports @{ GFX = @{ name = 'G'; nodes = @('PTL-FND', 'PTL-GPI') } } | Should -BeNullOrEmpty
+            $issues = @(Test-GovernanceSources -Sources $src -Resolved $resolved -Reports @{
+                ONE     = @{ nodes = @('PTL-FND') }
+                GHOST   = @{ nodes = @('PTL-FND', 'NOPE') }
+                'PTL-FND' = @{ nodes = @('PTL-FND', 'PTL-GPI') }
+                ODD     = @{ nodes = @('PTL-FND', 'PTL-GPI'); colour = 'red' }
+            })
+            @($issues | Where-Object { $_ -like "*'ONE'*at least two*" }).Count     | Should -Be 1
+            @($issues | Where-Object { $_ -like "*'GHOST'*'NOPE' has no sources*" }).Count | Should -Be 1
+            @($issues | Where-Object { $_ -like "*'PTL-FND'*its own*" }).Count     | Should -Be 1
+            @($issues | Where-Object { $_ -like "*'ODD'*'colour'*" }).Count        | Should -Be 1
+        }
+    }
+
+    It 'slices a coded sideload area: its subtree and the teams that sideload it, no repos' {
+        InModuleScope NKDAgility.AzureDevOps.Governance {
+            $resolved = @{
+                teams     = @(@{ codePath = 'T'; defaultAreaPath = '\P\Home' }, @{ codePath = 'U'; defaultAreaPath = '\P\Other' })
+                areaPaths = @(@{ path = '\P\Home' }, @{ path = '\P\Plug'; code = 'P-PLUG'; kind = 'sideload'; sideload = @('T') }, @{ path = '\P\Plug\Inbox' })
+                repos     = @(@{ name = 'T-Repo'; owner = 'T' })
+                tags      = @{ sanctioned = @('A') }
+            }
+            $s = Select-GovernanceSubtree -Resolved $resolved -Code 'P-PLUG'
+            $s.TargetRoot | Should -Be '\P\Plug'
+            @($s.AreaPaths | ForEach-Object { $_.path }) | Should -Be @('\P\Plug', '\P\Plug\Inbox')
+            @($s.Teams | ForEach-Object { $_.codePath }) | Should -Be @('T')
+            @($s.Repos).Count | Should -Be 0
+        }
+    }
+}

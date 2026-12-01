@@ -59,17 +59,21 @@ function Invoke-GovernancePreflight {
     $resolved = ConvertFrom-Yaml (Get-Content $ResolvedPath -Raw)
 
     $issues = @(Test-GovernanceSources -Sources $source.Sources -Resolved $resolved -Labels $source.SourceLabels `
-        -Reporting $source.SourceReporting -Scope $source.SourceScope)
+        -Reporting $source.SourceReporting -Scope $source.SourceScope -Reports $source.SourceReports)
     if ($issues.Count -gt 0) {
         $issues | ForEach-Object { Write-Error $_ }
         throw "sources.yaml validation failed with $($issues.Count) issue(s)."
     }
 
+    # -Code may name a combined report (sources.yaml reports:): that runs its
+    # member nodes, then the combination.
+    $reports = if ($source.SourceReports) { $source.SourceReports } else { @{} }
     $codes = if ($Code) {
-        if (-not $source.Sources.Contains($Code)) {
-            throw "No sources.yaml entry for '$Code'. Declared: $(@($source.Sources.Keys | Sort-Object) -join ', ')"
+        if ($reports.Contains($Code)) { @($reports[$Code].nodes | ForEach-Object { [string]$_ }) }
+        elseif (-not $source.Sources.Contains($Code)) {
+            throw "No sources.yaml entry or report for '$Code'. Declared: $(@(@($source.Sources.Keys) + @($reports.Keys) | Sort-Object) -join ', ')"
         }
-        @($Code)
+        else { @($Code) }
     } else { @($source.Sources.Keys | Sort-Object) }
 
     $manifest      = $source.Manifest
@@ -180,6 +184,46 @@ function Invoke-GovernancePreflight {
                 "Data     : $(Split-Path $dataPath -Leaf)") | Out-Null
 
         $totalFindings += $findings.Count
+    }
+
+    # ── combined reports: every member node ran above ─────────────────────────
+    # The members' data is merged and analysed once more under the report's own
+    # code, so its findings are computed, never added up by hand. A report is
+    # combined only when all its members were processed in this run; its
+    # findings are not added to the total, which already counts the members.
+    foreach ($rc in @($reports.Keys | Sort-Object)) {
+        $rep   = $reports[$rc]
+        $nodes = @($rep.nodes | ForEach-Object { [string]$_ })
+        if (@($nodes | Where-Object { $_ -notin $codes }).Count -gt 0) { continue }
+        $paths = Get-GovernancePreflightPaths -ResolvedPath $ResolvedPath -Code $rc -Program (Split-Path -Leaf $ProgramPath)
+        New-Item -ItemType Directory -Path $paths.Dir -Force | Out-Null
+        Write-Host "`nCombining '$rc': $($nodes -join ' + ')" -ForegroundColor Cyan
+        $findings = @(); $info = @()
+        try {
+            $memberData = foreach ($n in $nodes) {
+                $p = (Get-GovernancePreflightPaths -ResolvedPath $ResolvedPath -Code $n -Program (Split-Path -Leaf $ProgramPath)).Data
+                if (-not (Test-Path -LiteralPath $p)) { throw "member '$n' has no data file at '$p' — its gather failed; fix that and re-run" }
+                Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -Depth 20
+            }
+            $data  = Merge-GovernancePreflightData -Code $rc -Data @($memberData) -Name ([string]$rep.name)
+            $slice = Merge-GovernancePreflightSlice -Code $rc -Slices @($nodes | ForEach-Object { Select-GovernanceSubtree -Resolved $resolved -Code $_ })
+            $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $paths.Data -Encoding utf8
+            Write-Host "  [info]    data written to: $($paths.Data) ($($data.workItems.count) work item(s) across $($nodes.Count) nodes)" -ForegroundColor DarkCyan
+            $analysis = Resolve-GovernancePreflightFindings -Data $data -Slice $slice -Labels $source.SourceLabels
+            $findings = @($analysis.Findings)
+            $info     = @($analysis.Info)
+            Write-Host "  [info]    $($findings.Count) finding(s) combined" -ForegroundColor DarkCyan
+        } catch {
+            $findings = @([ordered]@{ class = 'error'; check = 'preflight.error'; subject = $rc; message = "ERROR combining '$rc': $_" })
+            & $print @{ level = 'error'; text = "combine '$rc': $_" }
+            $totalFindings++
+        }
+        Write-GovernanceReport -FindingObjects $findings -ProgramName $resolved.program `
+            -Project $targetProject -OrgUrl $targetOrgUrl -Mode 'Preflight' -ReportPath $paths.Findings `
+            -Title 'Governance preflight report (combined)' -InfoLines $info -ExtraHeader @(
+                "Report   : $rc$(if ($rep.name) { " ($($rep.name))" })",
+                "Nodes    : $($nodes -join ', ')",
+                "Data     : $(Split-Path $paths.Data -Leaf)") | Out-Null
     }
 
     if ($totalFindings -gt 0) {

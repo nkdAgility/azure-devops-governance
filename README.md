@@ -398,6 +398,32 @@ family collapses to **one finding**, carrying its distinct-tag count, its
 work-item count and examples, instead of one finding per tag. What is left is
 the vocabulary a team actually has to decide about.
 
+### One report for an owner of several areas
+
+Some owners bring more than one area: a domain, its plug-ins and an engine that
+each land on a different target node. Preflight runs per node, but the owner
+wants one document. Declare a combined report in `sources.yaml`:
+
+```yaml
+reports:
+  GEOMECHANICS:
+    name:  Reservoir Geomechanics          # what the report calls the owner
+    nodes: [PTL-RGM, PTL-GEO, VIS]         # sources entries, at least two
+    contacts: { migrationContact: Name, dataOwner: Name }   # optional
+```
+
+Each node is gathered and analysed as usual. When all of a report's nodes ran,
+their data documents are merged (work items, tags and iterations summed; areas,
+repos and people unioned; every member root kept; the oldest gather date) and
+the **same analysis runs once more** over the merge, under the report's own
+code. So the combined findings are computed, never added up, and
+`preflight-report` renders the report code like any other node. `preflight
+-Code GEOMECHANICS` runs its members and then the combination.
+
+A source entry may also name a coded sideload area — a team's second board area
+with a `short:` — when an incoming area lands there rather than on the team's
+home node.
+
 ### One command for a whole programme
 
 The engine scaffolds an operator workflow into your workspace under `.claude/`,

@@ -68,6 +68,7 @@ function Import-GovernanceSource {
     $sourceLabels    = $null   # optional `labels:` — engagement fields attached per preflight check id (ADR-008)
     $sourceReporting = $null   # optional `reporting:` — how the rendered fix report is framed (ADR-009)
     $sourceScope     = $null   # optional `scope:` — the migration query narrowing what is validated (ADR-010)
+    $sourceReports   = $null   # optional `reports:` — several entries combined into one report
     if (Test-Path $sourcesPath) {
         $sourcesRaw = Get-Content -Path $sourcesPath -Raw
         $parsed     = ConvertFrom-Yaml $sourcesRaw
@@ -75,6 +76,7 @@ function Import-GovernanceSource {
         if ($parsed -and $parsed.labels)    { $sourceLabels    = $parsed.labels }
         if ($parsed -and $parsed.reporting) { $sourceReporting = $parsed.reporting }
         if ($parsed -and $parsed.scope)     { $sourceScope     = $parsed.scope }
+        if ($parsed -and $parsed.reports)   { $sourceReports   = $parsed.reports }
     }
 
     $bytes  = [System.Text.Encoding]::UTF8.GetBytes($manifestRaw + $hierarchyRaw + $accessRaw + $membersRaw + $taxonomyRaw + $systemsRaw + $sourcesRaw)
@@ -112,6 +114,7 @@ function Import-GovernanceSource {
         SourceLabels    = $sourceLabels
         SourceReporting = $sourceReporting
         SourceScope     = $sourceScope
+        SourceReports   = $sourceReports
         TeamIds      = $teamIds
         TeamIdsPath  = $teamIdsPath
     }

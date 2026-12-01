@@ -102,7 +102,11 @@ function ConvertTo-GovernancePreflightReport {
     $areas      = @($data.areas)
     $unmappedAreas = @($data.unmappedAreas | Where-Object { $_ })
     $srcRoot    = [string]$data.source.areaPath
-    $subAreas   = @($areas | Where-Object { [string]$_.source -ne $srcRoot })
+    # A combined report (sources.yaml reports:) has one root per member under a
+    # common areaPath; none of those roots is a sub-area.
+    $roots      = @(if ($data.source.roots) { @($data.source.roots | ForEach-Object { [string]$_ }) } else { $srcRoot })
+    $parts      = @($data.parts | Where-Object { $_ })
+    $subAreas   = @($areas | Where-Object { [string]$_.source -notin $roots })
     $orphanSet  = @{}; foreach ($f in @(if ($byCheck.ContainsKey('area.orphan')) { $byCheck['area.orphan'] })) { $orphanSet[[string]$f.source] = $true }
     $families   = @(if ($byCheck.ContainsKey('tag.disallowed')) { $byCheck['tag.disallowed'] })
     $unsanct    = @(if ($byCheck.ContainsKey('tag.unsanctioned')) { $byCheck['tag.unsanctioned'] })
@@ -173,9 +177,18 @@ function ConvertTo-GovernancePreflightReport {
         $L.Add('')
     }
     $head = [System.Collections.Generic.List[object]]::new()
-    $head.Add(@('**Team**', "``$code``"))
-    $head.Add(@('**Today**', "``$($data.source.org)`` / ``$($data.source.project)`` / ``$srcRoot`` — $(& $n $data.workItems.count) work items"))
-    $head.Add(@('**Destination**', "``$($data.target.org)`` / ``$($data.target.project)`` / ``$($data.target.root)``"))
+    $head.Add(@('**Team**', $(if ($data.title) { "$($data.title) (``$code``)" } else { "``$code``" })))
+    if ($parts.Count) {
+        # Combined: one row per member, then the total.
+        foreach ($p in $parts) {
+            $head.Add(@("**``$($p.node)``**", "``$($p.sourceRoot)`` → ``$($p.targetRoot)`` — $(& $n $p.workItems) work items"))
+        }
+        $head.Add(@('**Today**', "``$($data.source.org)`` / ``$($data.source.project)`` — $(& $n $data.workItems.count) work items in all"))
+        $head.Add(@('**Destination**', "``$($data.target.org)`` / ``$($data.target.project)``"))
+    } else {
+        $head.Add(@('**Today**', "``$($data.source.org)`` / ``$($data.source.project)`` / ``$srcRoot`` — $(& $n $data.workItems.count) work items"))
+        $head.Add(@('**Destination**', "``$($data.target.org)`` / ``$($data.target.project)`` / ``$($data.target.root)``"))
+    }
     # ConvertFrom-Json turns the ISO string back into a DateTime; render it
     # invariantly so the document is the same bytes on every machine.
     $gathered = if ($data.gathered -is [datetime]) { ([datetime]$data.gathered).ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", $inv) } else { [string]$data.gathered }
@@ -246,7 +259,7 @@ function ConvertTo-GovernancePreflightReport {
     $L.Add('In the proposed target, an area path means one thing: who answers for the work. A sub-area that is authored has a node to land on; one that is not folds — to a tag, or to nothing. Work items are those sitting directly on each path.'); $L.Add('')
     $areaRows = foreach ($a in ($areas | Sort-Object { -[long]$_.workItems }, { [string]$_.source })) {
         $src = [string]$a.source
-        $st  = if ($src -eq $srcRoot)            { 'the team root' }
+        $st  = if ($src -in $roots)              { 'the team root' }
                elseif ($orphanSet.ContainsKey($src)) { 'folds — not authored' }
                else                              { "authored as ``$([string]$a.target)``" }
         , @((& $n $a.workItems), "``$src``", $st)

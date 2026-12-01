@@ -36,7 +36,10 @@ function Get-GovernancePreflightData {
         [Parameter(Mandatory)][string]$Program,
         [Parameter(Mandatory)][string]$TargetOrgUrl,
         [Parameter(Mandatory)][string]$TargetProject,
-        [object]$Scope = $null    # the migration query: @{ query; label } (ADR-010)
+        [object]$Scope = $null,   # the migration query: @{ query; label } (ADR-010)
+        [object]$Roles = $null,   # access.yaml roles: role -> @{ boards; repos; pipelines; queries; ... }
+        [hashtable]$RepoClaimsByName = @{},   # every team's claims: repo name -> @(codes), for conflicts and the unclaimed list
+        [switch]$AccessReview     # gather who has access today and the repo review
     )
 
     $srcOrgUrl   = ConvertTo-AdoOrgUrl -Org ([string]$Source.org)
@@ -79,6 +82,44 @@ function Get-GovernancePreflightData {
             foreach ($upn in @((Get-AdoTeamMemberUpnSet -OrgUrl $srcOrgUrl -Project $srcProject -Team $srcTeam).Keys | Sort-Object)) {
                 $population[$upn] = $srcTeam
             }
+        }
+
+        # ── Access review: who can reach this area and the claimed repos today,
+        #    and which repos the team has said are theirs. The team names its
+        #    repos; nothing here guesses ownership.
+        $accessToday = $null
+        $repoReview  = $null
+        if ($AccessReview) {
+            $repoList = @(Invoke-AdoRest -OrgUrl $srcOrgUrl -Path "$([Uri]::EscapeDataString($srcProject))/_apis/git/repositories?includeHidden=true").value
+            $byName   = @{}; foreach ($r in $repoList) { $byName[[string]$r.name] = $r }
+            $claims   = $Source.repoClaimList
+            $claimRows = @(foreach ($c in @($claims)) {
+                if (-not $c) { continue }
+                $hit = $byName[[string]$c.name]
+                [ordered]@{
+                    name       = [string]$c.name
+                    move       = [bool]$c.move
+                    targetName = [string]$c.targetName
+                    exists     = [bool]$hit
+                    id         = if ($hit) { [string]$hit.id } else { '' }
+                    alsoClaimedBy = @(@($RepoClaimsByName[[string]$c.name]) | Where-Object { $_ -and $_ -ne $Code } | Sort-Object)
+                }
+            })
+            # Until the team has answered, the report offers the repos no team
+            # has claimed yet, as a list to pick from.
+            $unclaimed = $null
+            if ($null -eq $claims) {
+                $unclaimed = @(Get-GovernanceRepoInventory -OrgUrl $srcOrgUrl -Project $srcProject |
+                    Where-Object { -not $RepoClaimsByName.ContainsKey([string]$_.name) } |
+                    ForEach-Object { [ordered]@{ name = $_.name; size = $_.size; disabled = $_.disabled; lastCommit = $_.lastCommit } })
+            }
+            $repoReview = [ordered]@{
+                asked     = ($null -ne $claims)
+                claims    = $claimRows
+                unclaimed = $unclaimed
+            }
+            $accessToday = Get-GovernancePreflightAccess -OrgUrl $srcOrgUrl -Project $srcProject -AreaPath $srcAreaRoot `
+                -Repos @($claimRows | Where-Object { $_.exists } | ForEach-Object { @{ name = $_.name; id = $_.id } })
         }
     } finally { Exit-AdoOrgAuth -State $authState }
 
@@ -129,6 +170,22 @@ function Get-GovernancePreflightData {
         }
     }
 
+    # ── After the migration: what each authored person's role grants. This is
+    #    the role as access.yaml defines it — never limited by the temporary
+    #    writeAccess rollout switch, because the review describes what will be
+    #    true after the move.
+    $accessAfter = @()
+    if ($AccessReview) {
+        $roleOf = @{}
+        foreach ($team in $Slice.Teams) { foreach ($g in @($team.securityGroups | Where-Object { $_ })) { $roleOf[[string]$g.ado] = [string]$g.role } }
+        $accessAfter = @(foreach ($m in $members) {
+            $role   = $roleOf[[string]$m.group]
+            $grants = [ordered]@{}
+            if ($Roles -and $role -and $Roles.Contains($role)) { foreach ($k in @($Roles[$role].Keys | Sort-Object)) { $grants[[string]$k] = [string]$Roles[$role][$k] } }
+            [ordered]@{ upn = $m.upn; group = $m.group; role = $role; grants = $grants; on = [string]$Slice.TargetRoot }
+        })
+    }
+
     $tags = [ordered]@{}
     foreach ($k in ($usage.Tags.Keys | Sort-Object)) { $tags[$k] = [int]$usage.Tags[$k] }
     $iterations = [ordered]@{}
@@ -161,5 +218,13 @@ function Get-GovernancePreflightData {
         repos      = $repos
         population = $population
         authored   = [ordered]@{ members = @($members); teamAdmins = @($teamAdmins) }
+        access     = if ($AccessReview) {
+            [ordered]@{
+                today        = $accessToday
+                after        = $accessAfter
+                notMigrating = @(@($Source.notMigrating) | Where-Object { $_ -and $_.upn } | ForEach-Object { [ordered]@{ upn = [string]$_.upn; reason = [string]$_.reason } })
+            }
+        } else { $null }
+        repoReview = $repoReview
     }
 }

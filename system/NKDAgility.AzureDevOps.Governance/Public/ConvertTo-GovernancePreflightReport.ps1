@@ -344,6 +344,39 @@ function ConvertTo-GovernancePreflightReport {
     }
     $L.Add('')
 
+    # 4b. Access review and repository claims (sources.yaml accessReview: true)
+    if ($data.Contains('access') -and $data.access -and $data.access.today) {
+        $authoredSet = @{}; foreach ($m in @($data.authored.members) + @($data.authored.teamAdmins)) { if ($m) { $authoredSet[[string]$m.upn] = $true } }
+        $leavingSet  = @{}; foreach ($x in @($data.access.notMigrating)) { if ($x) { $leavingSet[[string]$x.upn] = [string]$x.reason } }
+        $afterSet    = @{}; foreach ($a in @($data.access.after)) { if ($a) { $afterSet[[string]$a.upn] = "$($a.role) in ``$($a.group)``" } }
+        $L.Add('## Access: today and after the migration'); $L.Add('')
+        $L.Add('Everyone who can reach this area (and any claimed repository) today, and what they will have after the move. **Keep** means listed in the team''s members, **remove** means marked as not migrating, and **to decide** is still open. "After" is the role as the programme defines it.'); $L.Add('')
+        & $table @('Person', 'Access today', 'Decision', 'After the migration') @(foreach ($p in @($data.access.today.people)) {
+            $u = [string]$p.upn
+            $dec = if ($authoredSet.ContainsKey($u)) { 'keep' } elseif ($leavingSet.ContainsKey($u)) { "remove — $($leavingSet[$u])" } else { 'to decide' }
+            , @("$($p.name) ($u)", ((@($p.grants) | ForEach-Object { "$($_.level) on $($_.on) via $($_.via)" }) -join '; '), $dec,
+                $(if ($afterSet.ContainsKey($u)) { $afterSet[$u] } elseif ($leavingSet.ContainsKey($u)) { 'no access' } else { 'not yet decided' }))
+        })
+        $broad = @($data.access.today.groups | Where-Object { $_ })
+        if ($broad.Count) {
+            $L.Add("Groups with more than $(& $n $data.access.today.broadThreshold) people are counted, not listed:"); $L.Add('')
+            & $table @('Group', 'Access', 'People') @(foreach ($g in $broad) { , @($g.group, "$($g.level) on $($g.on)", (& $n $g.members)) })
+        }
+    }
+    if ($data.Contains('repoReview') -and $data.repoReview) {
+        $L.Add('## Repositories the team has claimed'); $L.Add('')
+        if (-not $data.repoReview.asked) {
+            $L.Add('**Tell us which repositories are yours.** See Appendix R for repositories that might be yours.'); $L.Add('')
+        } elseif (@($data.repoReview.claims).Count -eq 0) {
+            $L.Add('The team has said it owns no repositories.'); $L.Add('')
+        } else {
+            & $table @('Repository', 'Moves', 'Target name', 'Status') @(foreach ($c in @($data.repoReview.claims)) {
+                , @($c.name, $(if ($c.move) { 'yes' } else { 'no' }), $(if ($c.targetName) { $c.targetName } else { '(same name)' }),
+                    $(if (-not $c.exists) { 'not found at the source' } elseif (@($c.alsoClaimedBy).Count) { "also claimed by $(@($c.alsoClaimedBy) -join ', ')" } else { 'ok' }))
+            })
+        }
+    }
+
     # 5. Iterations
     $iters = @($data.iterations.Keys | Sort-Object { -[long]$data.iterations[$_] }, { $_ } | Select-Object -First $iterTop)
     if ($iters.Count -gt 0) {
@@ -398,6 +431,17 @@ function ConvertTo-GovernancePreflightReport {
         if ($families.Count -gt 0) {
             $L.Add('**Machine-generated tag patterns:**'); $L.Add('')
             & $table @('Pattern') @(foreach ($f in ($families | Sort-Object { -[long]$_.tags })) { , @("``$($f.subject)``") })
+        }
+    }
+
+    if ($data.Contains('repoReview') -and $data.repoReview) {
+        $L.Add('## Appendix R — Repositories that might be yours'); $L.Add('')
+        if ($data.repoReview.asked) { $L.Add('You have claimed your repositories.'); $L.Add('') }
+        else {
+            $L.Add('Every repository in the source project that no team has claimed yet. Nothing here is assigned to you: tell us which are yours.'); $L.Add('')
+            & $table @('Repository', 'Size (MB)', 'Last commit', 'Disabled') @(foreach ($r in @($data.repoReview.unclaimed)) {
+                , @($r.name, (& $n ([Math]::Ceiling([double]$r.size / 1MB))), $(if ($r.lastCommit) { $r.lastCommit } else { '—' }), $(if ($r.disabled) { 'yes' } else { '' }))
+            })
         }
     }
 

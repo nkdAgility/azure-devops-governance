@@ -87,7 +87,45 @@ function Merge-GovernancePreflightData {
         if ($d.scope -and $d.scope.query) { "-- $($d.node)$(if ($d.scope.label) { ": $($d.scope.label)" })`n$(([string]$d.scope.query).Trim())" }
     }
 
+    # Access review: a person's grants on each member's area and repos are
+    # gathered separately, so they are joined per person; groups stay one row
+    # per grant. Repo claims are joined; the unclaimed list is the same
+    # program-wide list in every member, kept while any member has not answered.
+    $access = $null
+    $withAccess = @($Data | Where-Object { $_.Contains('access') -and $_.access -and $_.access.today })
+    if ($withAccess.Count) {
+        $people = [ordered]@{}
+        foreach ($d in $withAccess) {
+            foreach ($p in @($d.access.today.people)) {
+                $u = [string]$p.upn
+                if (-not $people.Contains($u)) { $people[$u] = [ordered]@{ upn = $u; name = [string]$p.name; grants = [System.Collections.Generic.List[object]]::new() } }
+                foreach ($g in @($p.grants)) { $people[$u].grants.Add($g) }
+            }
+        }
+        $access = [ordered]@{
+            today = [ordered]@{
+                broadThreshold = $withAccess[0].access.today.broadThreshold
+                people = @(foreach ($u in @($people.Keys | Sort-Object)) { $people[$u] })
+                groups = @($withAccess | ForEach-Object { @($_.access.today.groups) } | Where-Object { $_ })
+            }
+            after        = (& $union @($withAccess | ForEach-Object { , @($_.access.after) }) { param($m) "$($m.upn)|$($m.group)" })
+            notMigrating = (& $union @($withAccess | ForEach-Object { , @($_.access.notMigrating) }) { param($m) [string]$m.upn })
+        }
+    }
+    $repoReview = $null
+    $withRepos = @($Data | Where-Object { $_.Contains('repoReview') -and $_.repoReview })
+    if ($withRepos.Count) {
+        $notAsked = @($withRepos | Where-Object { -not $_.repoReview.asked })
+        $repoReview = [ordered]@{
+            asked     = ($notAsked.Count -eq 0)
+            claims    = @($withRepos | ForEach-Object { @($_.repoReview.claims) } | Where-Object { $_ })
+            unclaimed = if ($notAsked.Count) { @($notAsked[0].repoReview.unclaimed) } else { $null }
+        }
+    }
+
     return [ordered]@{
+        access     = $access
+        repoReview = $repoReview
         schema   = 'nkdagility.governance.preflight-data/1'
         gathered = $oldest.ToString('o', $inv)
         program  = $programs[0]

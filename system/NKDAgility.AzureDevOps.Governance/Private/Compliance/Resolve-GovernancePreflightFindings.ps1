@@ -12,6 +12,10 @@ $script:GovernancePreflightChecks = @(
     'member.unresolvable',    # an authored role-list UPN the target org cannot resolve
     'teamAdmin.unresolvable', # an authored team admin UPN the target org cannot resolve
     'member.unauthored',      # someone in a source team today who is not authored
+    'access.undecided',       # someone with access today, neither kept (authored) nor marked notMigrating
+    'repo.unclaimed',         # the team has not yet said which repositories are theirs
+    'repo.claimMissing',      # a claimed repository name that does not exist at the source
+    'repo.claimConflict',     # a repository claimed by more than one team
     'preflight.error'         # the gather itself failed
 )
 
@@ -263,6 +267,50 @@ function Resolve-GovernancePreflightFindings {
                 message    = "DRIFT members '$nodeCode': '$upn' is in source team '$($population[$upn])' today but is not authored in members/$nodeCode.yaml — they lose access at migration unless added (with a reason) or deliberately left out"
             })
             & $say 'drift' "unauthored: $upn (source team '$($population[$upn])')"
+        }
+    }
+
+    # ── 4b. Access review: a decision for everyone with access today ─────────
+    if ($Data.Contains('access') -and $Data.access -and $Data.access.today) {
+        & $say 'section' 'Access review'
+        $leaving = @{}; foreach ($x in @($Data.access.notMigrating)) { if ($x) { $leaving[[string]$x.upn] = $true } }
+        foreach ($p in @($Data.access.today.people)) {
+            $upn = [string]$p.upn
+            if ($authoredUpns.ContainsKey($upn) -or $leaving.ContainsKey($upn)) { continue }
+            $what = (@($p.grants) | ForEach-Object { "$($_.level) on $($_.on) via $($_.via)" }) -join '; '
+            & $add ([ordered]@{
+                class   = 'drift'
+                check   = 'access.undecided'
+                subject = $upn
+                message = "DRIFT access '$nodeCode': '$upn' has access today ($what) but is neither kept (authored in members/$nodeCode.yaml) nor marked notMigrating; decide keep or remove"
+            })
+            & $say 'drift' "undecided access: $upn ($what)"
+        }
+    }
+
+    # ── 4c. Repositories: the team says which are theirs ─────────────────────
+    if ($Data.Contains('repoReview') -and $Data.repoReview) {
+        & $say 'section' 'Repository claims'
+        if (-not $Data.repoReview.asked) {
+            & $add ([ordered]@{
+                class   = 'missing'
+                check   = 'repo.unclaimed'
+                subject = $nodeCode
+                message = "MISSING repos '$nodeCode': the team has not yet said which repositories are theirs, so none can be moved, renamed or permissioned"
+            })
+            & $say 'drift' 'no repositories claimed yet'
+        }
+        foreach ($c in @($Data.repoReview.claims)) {
+            if (-not $c.exists) {
+                & $add ([ordered]@{ class = 'missing'; check = 'repo.claimMissing'; subject = [string]$c.name
+                    message = "MISSING repo '$($c.name)': claimed by '$nodeCode' but no repository of that name exists at the source" })
+                & $say 'drift' "claimed repo not found: $($c.name)"
+            }
+            if (@($c.alsoClaimedBy).Count -gt 0) {
+                & $add ([ordered]@{ class = 'drift'; check = 'repo.claimConflict'; subject = [string]$c.name
+                    message = "DRIFT repo '$($c.name)': claimed by '$nodeCode' and also by $(@($c.alsoClaimedBy) -join ', '); one team owns it" })
+                & $say 'drift' "repo claimed twice: $($c.name)"
+            }
         }
     }
 

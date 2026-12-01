@@ -418,6 +418,31 @@ Preflight uses the `WIQLQuery` of the config's one enabled
 The path is relative to the program folder. An entry may have `scope:` or
 `migrationConfig:`, not both.
 
+### Who keeps access, and which repositories move
+
+With `accessReview: true` at the top of `sources.yaml`, each team's report
+also lists everyone who can reach its source area (and its claimed
+repositories) today, at what level and how, with a decision per person and the
+access they will have after the migration. A person is **kept** by being in
+`members/<code>.yaml`, **removed** by a `notMigrating:` entry with a reason,
+and otherwise is **to decide**. Groups larger than 50 people are counted, not
+listed.
+
+Repositories are never guessed. Each entry's `repoClaims:` points at a file
+the team's answer is recorded in:
+
+```yaml
+repos:
+  - name: PetrelGeomechanics
+    move: true
+    targetName: PTL-RGM-Geomechanics
+```
+
+Until that file exists, the report asks the team and an appendix lists the
+repositories no team has claimed yet; afterwards the appendix says they have
+claimed theirs. A claimed name that does not exist, or a repository claimed by
+two teams, is a finding.
+
 ### One report for an owner of several areas
 
 Some owners bring more than one area: a domain, its plug-ins and an engine that

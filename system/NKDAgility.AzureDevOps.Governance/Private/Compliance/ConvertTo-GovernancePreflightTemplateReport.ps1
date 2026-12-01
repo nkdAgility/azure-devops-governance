@@ -53,6 +53,60 @@ function Get-GovernancePreflightModel {
     $tagRows = @(foreach ($k in @($Data.tags.Keys)) { [ordered]@{ name = (& $vis $k); workItems = [long]$Data.tags[$k] } })
     $iterRows = @(foreach ($k in @($Data.iterations.Keys)) { [ordered]@{ path = (& $vis $k); leaf = (& $vis ([string]$k -replace '^.*\\', '')); workItems = [long]$Data.iterations[$k] } })
 
+    # Access review: one row per person with a decision, and what they WILL
+    # have — the role as access.yaml defines it, not the rollout switch.
+    $accessModel = [ordered]@{ present = $false; people = @(); add = @(); groups = @(); undecided = 0; broadThreshold = 0 }
+    if ($Data.Contains('access') -and $Data.access -and $Data.access.today) {
+        $afterBy = @{}
+        foreach ($a in @($Data.access.after)) {
+            if (-not $a) { continue }
+            $g = (@($a.grants.Keys | Sort-Object) | ForEach-Object { "$_ $($a.grants[$_])" }) -join ', '
+            $afterBy[[string]$a.upn] = "$($a.role) in ``$(& $vis $a.group)``$(if ($g) { ": $g" })"
+        }
+        $leaving = @{}; foreach ($x in @($Data.access.notMigrating)) { if ($x) { $leaving[[string]$x.upn] = [string]$x.reason } }
+        $authored = @{}; foreach ($m in @($Data.authored.members) + @($Data.authored.teamAdmins)) { if ($m) { $authored[[string]$m.upn] = $true } }
+        $rows = foreach ($p in @($Data.access.today.people)) {
+            $u = [string]$p.upn
+            $decision = if ($authored.ContainsKey($u)) { 'keep' } elseif ($leaving.ContainsKey($u)) { 'remove' } else { 'to decide' }
+            [ordered]@{
+                upn      = & $vis $u
+                name     = & $vis $p.name
+                today    = (@($p.grants) | ForEach-Object { "$($_.level) on $(& $vis $_.on)$(if ($_.via -ne 'direct grant') { " (via $(& $vis $_.via))" } else { ' (direct grant)' })" }) -join '; '
+                decision = $decision
+                reason   = if ($leaving.ContainsKey($u)) { $leaving[$u] } else { '' }
+                after    = if ($afterBy.ContainsKey($u)) { $afterBy[$u] } elseif ($decision -eq 'remove') { 'no access' } else { 'not yet decided' }
+            }
+        }
+        $todayUpns = @{}; foreach ($p in @($Data.access.today.people)) { $todayUpns[[string]$p.upn] = $true }
+        $order = @{ 'to decide' = 0; 'keep' = 1; 'remove' = 2 }
+        $accessModel = [ordered]@{
+            present   = $true
+            people    = @($rows | Sort-Object @{ Expression = { $order[$_.decision] } }, @{ Expression = { $_.name } })
+            add       = @(foreach ($a in @($Data.access.after)) { if ($a -and -not $todayUpns.ContainsKey([string]$a.upn)) { [ordered]@{ upn = & $vis $a.upn; after = $afterBy[[string]$a.upn] } } })
+            groups    = @(@($Data.access.today.groups) | Where-Object { $_ } | ForEach-Object { [ordered]@{ group = & $vis $_.group; level = $_.level; on = & $vis $_.on; members = [long]$_.members } })
+            undecided = @($rows | Where-Object { $_.decision -eq 'to decide' }).Count
+            broadThreshold = [long]$Data.access.today.broadThreshold
+        }
+    }
+    $repoModel = [ordered]@{ present = $false; asked = $false; claims = @(); unclaimed = @() }
+    if ($Data.Contains('repoReview') -and $Data.repoReview) {
+        $repoModel = [ordered]@{
+            present   = $true
+            asked     = [bool]$Data.repoReview.asked
+            claims    = @(@($Data.repoReview.claims) | Where-Object { $_ } | Sort-Object { $_.name } | ForEach-Object {
+                [ordered]@{
+                    name       = & $vis $_.name
+                    move       = if ($_.move) { 'yes' } else { 'no' }
+                    targetName = if ($_.targetName) { & $vis $_.targetName } else { '(same name)' }
+                    status     = if (-not $_.exists) { 'not found at the source' } elseif (@($_.alsoClaimedBy).Count) { "also claimed by $(@($_.alsoClaimedBy) -join ', ')" } else { 'ok' }
+                }
+            })
+            unclaimed = @(@($Data.repoReview.unclaimed) | Where-Object { $_ } | ForEach-Object {
+                [ordered]@{ name = & $vis $_.name; sizeMB = [long][Math]::Ceiling([double]$_.size / 1MB); lastCommit = if ($_.lastCommit) { [string]$_.lastCommit } else { '—' }; disabled = [bool]$_.disabled }
+            })
+        }
+    }
+
     # Combined: the paths are listed, each its own code span when the slot
     # wraps the placeholder in backticks.
     $parts = @($Data.parts | Where-Object { $_ })
@@ -69,6 +123,8 @@ function Get-GovernancePreflightModel {
             targetRoot    = if ($parts.Count) { & $joinPaths @($parts | ForEach-Object { [string]$_.targetRoot }) } else { [string]$Data.target.root }
         }
         combined  = ($parts.Count -gt 0)
+        access    = $accessModel
+        repoReview = $repoModel
         parts     = @($parts | ForEach-Object { [ordered]@{ node = [string]$_.node; sourceRoot = [string]$_.sourceRoot; targetRoot = [string]$_.targetRoot; workItems = [long]$_.workItems; label = [string]$_.label } })
         gathered  = $gathered.ToString('d MMMM yyyy', $inv)
         scope     = [ordered]@{ label = [string]$Data.scope.label; query = [string]$Data.scope.query }

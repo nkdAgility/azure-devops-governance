@@ -1166,3 +1166,90 @@ Describe 'Invisible look-alike whitespace in reports' {
         } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+
+Describe 'Access review and repository claims' {
+
+    BeforeAll {
+        $script:reviewData = {
+            param([bool]$asked)
+            $d = $script:fndData | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable -Depth 20
+            $d.access = [ordered]@{
+                today = [ordered]@{
+                    broadThreshold = 50
+                    people = @(
+                        [ordered]@{ upn = 'alex@example.com'; name = 'Alex'; grants = @([ordered]@{ on = 'area \LegacyPortal\Foundation'; level = 'edit work items'; via = 'Foundation Crew' }) },
+                        [ordered]@{ upn = 'old@example.com';  name = 'Old';  grants = @([ordered]@{ on = 'area \LegacyPortal\Foundation'; level = 'edit work items'; via = 'direct grant' }) },
+                        [ordered]@{ upn = 'gone@example.com'; name = 'Gone'; grants = @([ordered]@{ on = 'area \LegacyPortal\Foundation'; level = 'read work items'; via = 'Foundation Crew' }) })
+                    groups = @([ordered]@{ on = 'area \LegacyPortal\Foundation'; group = '[LegacyPortal]\Contributors'; level = 'edit work items'; members = 400 })
+                }
+                after = @([ordered]@{ upn = 'alex@example.com'; group = 'PTL-FND-Contributors'; role = 'contributor'; on = '\Odyssey\Portal\Platform\Foundation'; grants = [ordered]@{ boards = 'contribute'; repos = 'contribute' } })
+                notMigrating = @([ordered]@{ upn = 'gone@example.com'; reason = 'left the team' })
+            }
+            $d.repoReview = if ($asked) {
+                [ordered]@{ asked = $true; unclaimed = $null; claims = @(
+                    [ordered]@{ name = 'Core'; move = $true; targetName = 'PTL-FND-Core'; exists = $true; id = '1'; alsoClaimedBy = @() },
+                    [ordered]@{ name = 'Ghost'; move = $true; targetName = ''; exists = $false; id = ''; alsoClaimedBy = @() },
+                    [ordered]@{ name = 'Shared'; move = $false; targetName = ''; exists = $true; id = '2'; alsoClaimedBy = @('PTL-GPI') }) }
+            } else {
+                [ordered]@{ asked = $false; claims = @(); unclaimed = @([ordered]@{ name = 'Maybe-Yours'; size = 3145728; disabled = $false; lastCommit = '2026-11-30' }) }
+            }
+            $d
+        }
+        $script:renderReview = {
+            param($d)
+            $dir = Join-Path ([System.IO.Path]::GetTempPath()) "gov-rev-$([guid]::NewGuid())"
+            New-Item -ItemType Directory -Path $dir | Out-Null
+            InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ resolved = $script:resolved; d = $d; dir = $dir } {
+                param($resolved, $d, $dir)
+                $slice = Select-GovernanceSubtree -Resolved $resolved -Code 'PTL-FND'
+                $slice.Tags = @{ sanctioned = @('Backlog'); disallowedPatterns = @() }
+                $r = Resolve-GovernancePreflightFindings -Data $d -Slice $slice
+                $d | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $dir 'x-preflight-PTL-FND-data.json') -Encoding utf8
+                Write-GovernanceReport -FindingObjects $r.Findings -InfoLines $r.Info -ProgramName 'Odyssey' -Project 'Odyssey' `
+                    -OrgUrl 'https://dev.azure.com/x' -Mode 'Preflight' -ReportPath (Join-Path $dir 'x-preflight-PTL-FND-findings.txt') 6>$null | Out-Null
+            }
+            $md = Get-Content (ConvertTo-GovernancePreflightReport -DataPath (Join-Path $dir 'x-preflight-PTL-FND-data.json') -FindingsPath (Join-Path $dir 'x-preflight-PTL-FND-findings.json')) -Raw
+            $fin = (Get-Content (Join-Path $dir 'x-preflight-PTL-FND-findings.json') -Raw | ConvertFrom-Json).findings
+            Remove-Item $dir -Recurse -Force
+            @{ md = $md; findings = $fin }
+        }
+    }
+
+    It 'asks for a decision only on people neither kept nor marked as not migrating' {
+        $r = & $script:renderReview (& $script:reviewData $true)
+        @($r.findings | Where-Object { $_.check -eq 'access.undecided' } | ForEach-Object { $_.subject }) | Should -Be @('old@example.com')
+        $r.md | Should -Match '\| Alex \(alex@example\.com\) \| edit work items on .* \| keep \| contributor in `PTL-FND-Contributors` \|'
+        $r.md | Should -Match '\| Gone \(gone@example\.com\) \| .* \| remove — left the team \| no access \|'
+        $r.md | Should -Match '\| Old \(old@example\.com\) \| .* \| to decide \| not yet decided \|'
+        $r.md | Should -Match '\| \[LegacyPortal\]\\Contributors \| edit work items on .* \| 400 \|'
+    }
+
+    It 'flags a claimed repo that does not exist and one claimed twice, and closes the appendix once claimed' {
+        $r = & $script:renderReview (& $script:reviewData $true)
+        @($r.findings | Where-Object { $_.check -eq 'repo.claimMissing' }).subject  | Should -Be 'Ghost'
+        @($r.findings | Where-Object { $_.check -eq 'repo.claimConflict' }).subject | Should -Be 'Shared'
+        @($r.findings | Where-Object { $_.check -eq 'repo.unclaimed' }).Count       | Should -Be 0
+        $r.md | Should -Match '\| Core \| yes \| PTL-FND-Core \| ok \|'
+        $r.md | Should -Match 'You have claimed your repositories\.'
+        $r.md | Should -Not -Match 'Maybe-Yours'
+    }
+
+    It 'before the team answers, asks for its repos and lists the unclaimed ones in the appendix' {
+        $r = & $script:renderReview (& $script:reviewData $false)
+        @($r.findings | Where-Object { $_.check -eq 'repo.unclaimed' }).Count | Should -Be 1
+        $r.md | Should -Match 'Tell us which repositories are yours\.\*\* See Appendix R'
+        $r.md | Should -Match '\| Maybe-Yours \| 3 \| 2026-11-30 \|'
+    }
+
+    It 'merges access per person and keeps the unclaimed list while any member has not answered' {
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ a = (& $script:reviewData $false); b = (& $script:reviewData $true) } {
+            param($a, $b)
+            $b.node = 'PTL-GPI'; $b.source.areaPath = '\LegacyPortal\Graphics'; $b.areas = @([ordered]@{ source = '\LegacyPortal\Graphics'; target = '\X'; workItems = 1 })
+            $m = Merge-GovernancePreflightData -Code 'GFX' -Data @($a, $b)
+            @($m.access.today.people | Where-Object { $_.upn -eq 'alex@example.com' })[0].grants.Count | Should -Be 2
+            $m.repoReview.asked             | Should -BeFalse
+            @($m.repoReview.unclaimed).Count | Should -Be 1
+            @($m.repoReview.claims).Count    | Should -Be 3
+        }
+    }
+}

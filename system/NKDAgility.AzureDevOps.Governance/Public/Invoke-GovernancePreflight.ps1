@@ -110,6 +110,18 @@ function Invoke-GovernancePreflight {
         Initialize-AdoAuth -Manifest $manifest -OrgUrl $targetOrgUrl | Out-Null
     }
 
+    # Every team's repo claims, so each gather can flag a repo claimed twice
+    # and list only the repos no team has claimed yet.
+    $repoClaimsByName = @{}
+    foreach ($c in @($source.Sources.Keys)) {
+        foreach ($claim in @($source.Sources[$c].repoClaimList | Where-Object { $_ })) {
+            $n = [string]$claim.name
+            if (-not $repoClaimsByName.ContainsKey($n)) { $repoClaimsByName[$n] = [System.Collections.Generic.List[string]]::new() }
+            $repoClaimsByName[$n].Add($c)
+        }
+    }
+    $roles = if ($source.Access -and $source.Access.roles) { $source.Access.roles } else { $null }
+
     $totalFindings = 0
 
     # console vocabulary — same as the reconcile
@@ -155,7 +167,8 @@ function Invoke-GovernancePreflight {
             } else {
                 $data = Get-GovernancePreflightData -Code $nodeCode -Source $src -Slice $slice `
                     -Program ([string]$resolved.program) -TargetOrgUrl $targetOrgUrl -TargetProject $targetProject `
-                    -Scope (& $scopeFor $nodeCode)
+                    -Scope (& $scopeFor $nodeCode) -Roles $roles -RepoClaimsByName $repoClaimsByName `
+                    -AccessReview:([bool]$source.SourceAccessReview)
                 # Only a complete gather may replace the previous data file.
                 $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $dataPath -Encoding utf8
                 Write-Host "  [info]    data written to: $dataPath ($($data.workItems.count) work item(s), $(@($data.areas).Count) area path(s), $(@($data.tags.Keys).Count) tag(s))" -ForegroundColor DarkCyan

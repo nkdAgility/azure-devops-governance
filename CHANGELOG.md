@@ -17,6 +17,21 @@ previously left alone, without a line of consumer code changing.
 
 ## [Unreleased]
 
+### Added (access review and repository claims)
+
+- **`sources.yaml accessReview: true`** adds two parts to each team's preflight.
+  *Access*: everyone who can reach the team's source area and claimed
+  repositories today (effective permissions, inherited included; groups
+  expanded to people, or counted when larger than 50), each with a decision —
+  keep (authored in `members/`), remove (`notMigrating:` on the entry, with a
+  reason) or to decide — and what they will have after the migration, from the
+  role as `access.yaml` defines it (never the `writeAccess` rollout switch).
+  *Repositories*: the team names its own (`repoClaims:` file per entry: name,
+  move, target name); until it has, the report asks and an appendix lists the
+  repositories no team has claimed yet. Never guessed. New checks:
+  `access.undecided`, `repo.unclaimed`, `repo.claimMissing`,
+  `repo.claimConflict`. Combined reports merge both.
+
 ### Added (query from the migration config)
 
 - **`sources.yaml migrationConfig:`** points an entry at the dataset's Azure

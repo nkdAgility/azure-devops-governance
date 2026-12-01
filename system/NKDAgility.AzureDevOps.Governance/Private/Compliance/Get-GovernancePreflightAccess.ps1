@@ -214,7 +214,7 @@ function Get-GovernancePreflightAccess {
         broadThreshold = $BroadThreshold
         goneMembers    = $gone.Count
         people         = @($peopleOut)
-        groups         = @($groups | Sort-Object { $_.on }, { -$_.members })
+        groups         = @($groups | Sort-Object { $_.on }, { $_.group })
     }
 }
 

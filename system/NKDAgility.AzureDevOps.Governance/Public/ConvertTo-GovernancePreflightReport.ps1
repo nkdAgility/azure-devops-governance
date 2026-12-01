@@ -57,7 +57,9 @@ function ConvertTo-GovernancePreflightReport {
     # ── helpers ────────────────────────────────────────────────────────────
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     $n   = { param($v) ([long]$v).ToString('N0', $inv) }
-    $esc = { param($s) ([string]$s) -replace '\|', '\|' -replace "`r?`n", ' ' }
+    # Invisible look-alike whitespace is shown as \uXXXX: two area paths that
+    # differ only by a non-breaking space must not read as one path twice.
+    $esc = { param($s) (Format-GovernanceVisibleText -Text ([string]$s -replace "`r?`n", ' ')) -replace '\|', '\|' }
     $L   = [System.Collections.Generic.List[string]]::new()
     $table = {
         param([string[]]$header, [object[]]$rows)

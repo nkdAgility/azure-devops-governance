@@ -1131,3 +1131,38 @@ Describe 'sources.yaml migrationConfig (the query lives in the migration config)
         }
     }
 }
+
+Describe 'Invisible look-alike whitespace in reports' {
+
+    It 'escapes non-breaking and other invisible whitespace, keeping ordinary spaces' {
+        InModuleScope NKDAgility.AzureDevOps.Governance {
+            Format-GovernanceVisibleText -Text "RG$([char]0x00A0)Coupler" | Should -Be 'RG\u00A0Coupler'
+            Format-GovernanceVisibleText -Text "RG Coupler"               | Should -Be 'RG Coupler'
+            Format-GovernanceVisibleText -Text "a$([char]0x200B)b`tc"     | Should -Be 'a\u200Bb\u0009c'
+            Format-GovernanceVisibleText -Text ''                         | Should -Be ''
+        }
+    }
+
+    It 'renders two area paths that differ only by a non-breaking space as two different rows' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) "gov-nbsp-$([guid]::NewGuid())"
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        try {
+            InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ resolved = $script:resolved; data = $script:fndData; dir = $dir } {
+                param($resolved, $data, $dir)
+                $d = $data | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable -Depth 20
+                $nb = "\LegacyPortal\Foundation\Plot$([char]0x00A0)ting"
+                $d.areas += @([ordered]@{ source = $nb; target = "\Odyssey\Portal\Platform\Foundation\Plot$([char]0x00A0)ting"; workItems = 0 })
+                $slice = Select-GovernanceSubtree -Resolved $resolved -Code 'PTL-FND'
+                $slice.Tags = @{ sanctioned = @('Backlog'); disallowedPatterns = @() }
+                $r = Resolve-GovernancePreflightFindings -Data $d -Slice $slice
+                $d | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $dir 'x-preflight-PTL-FND-data.json') -Encoding utf8
+                Write-GovernanceReport -FindingObjects $r.Findings -InfoLines $r.Info -ProgramName 'Odyssey' -Project 'Odyssey' `
+                    -OrgUrl 'https://dev.azure.com/x' -Mode 'Preflight' -ReportPath (Join-Path $dir 'x-preflight-PTL-FND-findings.txt') 6>$null | Out-Null
+            }
+            $md = Get-Content (ConvertTo-GovernancePreflightReport -DataPath (Join-Path $dir 'x-preflight-PTL-FND-data.json') `
+                -FindingsPath (Join-Path $dir 'x-preflight-PTL-FND-findings.json')) -Raw
+            $md | Should -Match ([regex]::Escape('`\LegacyPortal\Foundation\Plotting`'))
+            $md | Should -Match ([regex]::Escape('`\LegacyPortal\Foundation\Plot\u00A0ting`'))
+        } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}

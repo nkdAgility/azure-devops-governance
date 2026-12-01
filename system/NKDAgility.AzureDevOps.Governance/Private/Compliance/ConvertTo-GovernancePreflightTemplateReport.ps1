@@ -31,14 +31,17 @@ function Get-GovernancePreflightModel {
     # A combined report (Merge-GovernancePreflightData) has one root per member
     # under a common areaPath; none of those roots is a sub-area.
     $roots   = @(if ($Data.source.roots) { @($Data.source.roots | ForEach-Object { [string]$_ }) } else { $srcRoot })
-    $isRoot  = { param($p) [string]$p -in $roots }
+    $isRoot  = { param($p) [string]$p -in @($roots | ForEach-Object { Format-GovernanceVisibleText -Text $_ }) }
     $parent  = $srcRoot.Substring(0, [Math]::Max(0, $srcRoot.LastIndexOf('\')))
     $rel     = { param($p) $p = [string]$p; if ($p -eq $srcRoot) { '' } elseif ($p.StartsWith("$srcRoot\")) { $p.Substring($srcRoot.Length + 1) } else { $p } }
     $short   = { param($p) $p = [string]$p; if ($parent -and $p.StartsWith("$parent\")) { $p.Substring($parent.Length + 1) } else { $p.TrimStart('\') } }
-    $row     = { param($a) [ordered]@{ source = [string]$a.source; target = [string]$a.target; workItems = [long]$a.workItems; rel = (& $rel $a.source); short = (& $short $a.source) } }
+    # Every printed string goes through Format-GovernanceVisibleText: two paths
+    # that differ only by a non-breaking space must not look like one path twice.
+    $vis     = { param($s) Format-GovernanceVisibleText -Text ([string]$s) }
+    $row     = { param($a) [ordered]@{ source = (& $vis $a.source); target = (& $vis $a.target); workItems = [long]$a.workItems; rel = (& $vis (& $rel $a.source)); short = (& $vis (& $short $a.source)) } }
 
     $areas   = @($Data.areas | ForEach-Object { & $row $_ })
-    $orphanSources = @{}; foreach ($f in (& $of 'area.orphan')) { $orphanSources[[string]$f.source] = $true }
+    $orphanSources = @{}; foreach ($f in (& $of 'area.orphan')) { $orphanSources[(& $vis $f.source)] = $true }
     $byWork  = { param($items, $name) @($items | Sort-Object @{ Expression = { $_.workItems }; Descending = $true }, @{ Expression = { $_[$name] } }) }
 
     $gathered = if ($Data.gathered -is [datetime]) { ([datetime]$Data.gathered).ToUniversalTime() }
@@ -47,8 +50,8 @@ function Get-GovernancePreflightModel {
     $contacts = [ordered]@{}
     if ($Source -and $Source.contacts) { foreach ($k in @($Source.contacts.Keys)) { $contacts[[string]$k] = if ($null -eq $Source.contacts[$k]) { '' } else { [string]$Source.contacts[$k] } } }
 
-    $tagRows = @(foreach ($k in @($Data.tags.Keys)) { [ordered]@{ name = [string]$k; workItems = [long]$Data.tags[$k] } })
-    $iterRows = @(foreach ($k in @($Data.iterations.Keys)) { [ordered]@{ path = [string]$k; leaf = ([string]$k -replace '^.*\\', ''); workItems = [long]$Data.iterations[$k] } })
+    $tagRows = @(foreach ($k in @($Data.tags.Keys)) { [ordered]@{ name = (& $vis $k); workItems = [long]$Data.tags[$k] } })
+    $iterRows = @(foreach ($k in @($Data.iterations.Keys)) { [ordered]@{ path = (& $vis $k); leaf = (& $vis ([string]$k -replace '^.*\\', '')); workItems = [long]$Data.iterations[$k] } })
 
     # Combined: the paths are listed, each its own code span when the slot
     # wraps the placeholder in backticks.
@@ -76,14 +79,14 @@ function Get-GovernancePreflightModel {
             subCount = @($areas | Where-Object { -not (& $isRoot $_.source) }).Count
             inPlace  = @($areas | Where-Object { -not $orphanSources.ContainsKey($_.source) } | Sort-Object { $_.short })
             orphans  = (& $byWork @($areas | Where-Object { $orphanSources.ContainsKey($_.source) }) 'source')
-            unmapped = @((& $of 'area.unmapped') | ForEach-Object { [ordered]@{ source = [string]$_.source; workItems = [long]$_.workItems } })
+            unmapped = @((& $of 'area.unmapped') | ForEach-Object { [ordered]@{ source = (& $vis $_.source); workItems = [long]$_.workItems } })
         }
         tags = [ordered]@{
             inUse        = (& $byWork $tagRows 'name')
-            undecided    = (& $byWork @((& $of 'tag.unsanctioned') | ForEach-Object { [ordered]@{ name = [string]$_.subject; workItems = [long]$_.workItems } }) 'name')
+            undecided    = (& $byWork @((& $of 'tag.unsanctioned') | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems } }) 'name')
             families     = @((& $of 'tag.disallowed') | ForEach-Object { [ordered]@{ pattern = [string]$_.subject; tags = [long]$_.tags; workItems = [long]$_.workItems } })
-            boardColumns = @((& $of 'tag.boardColumn') | ForEach-Object { [ordered]@{ name = [string]$_.subject; workItems = [long]$_.workItems } })
-            retire       = @((& $of 'tag.retire') | ForEach-Object { [ordered]@{ name = [string]$_.subject; workItems = [long]$_.workItems } })
+            boardColumns = @((& $of 'tag.boardColumn') | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems } })
+            retire       = @((& $of 'tag.retire') | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems } })
         }
         iterations = (& $byWork $iterRows 'path')
         members = [ordered]@{

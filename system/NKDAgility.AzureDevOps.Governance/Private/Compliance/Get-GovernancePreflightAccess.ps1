@@ -116,6 +116,7 @@ function Get-GovernancePreflightAccess {
 
     # group subject descriptor -> list of @{ upn; name } (users, nested groups expanded)
     $groupCache = @{}
+    $gone = [System.Collections.Generic.HashSet[string]]::new()   # members that no longer exist
     $expand = $null
     $expand = {
         param([string]$subject, $seen)
@@ -126,7 +127,14 @@ function Get-GovernancePreflightAccess {
         foreach ($x in @($m.value)) {
             $md = [string]$x.memberDescriptor
             if ($md -match '^(aad|msa)\.') {
-                $u = Invoke-AdoRest -OrgUrl $vssps -Path "_apis/graph/users/$([Uri]::EscapeDataString($md))" -ApiVersion '7.1-preview.1'
+                # A member the organisation no longer knows (a deleted account,
+                # VS403325) is not a person anyone can keep: count it, never
+                # fail the review on it. Any other failure still throws.
+                try { $u = Invoke-AdoRest -OrgUrl $vssps -Path "_apis/graph/users/$([Uri]::EscapeDataString($md))" -ApiVersion '7.1-preview.1' }
+                catch {
+                    if ("$_" -match 'VS403325') { [void]$gone.Add($md); continue }
+                    throw
+                }
                 if ($u.principalName -match '@') { $users.Add(@{ upn = [string]$u.principalName; name = [string]$u.displayName }) }
             } elseif ($md -match '^(vssgp|aadgp)\.') {
                 foreach ($n in @(& $expand $md $seen)) { $users.Add($n) }
@@ -185,6 +193,7 @@ function Get-GovernancePreflightAccess {
     }
     return [ordered]@{
         broadThreshold = $BroadThreshold
+        goneMembers    = $gone.Count
         people         = @($peopleOut)
         groups         = @($groups | Sort-Object { $_.on }, { -$_.members })
     }

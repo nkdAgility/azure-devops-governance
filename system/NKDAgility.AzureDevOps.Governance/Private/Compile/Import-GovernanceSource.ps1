@@ -69,6 +69,7 @@ function Import-GovernanceSource {
     $sourceReporting = $null   # optional `reporting:` — how the rendered fix report is framed (ADR-009)
     $sourceScope     = $null   # optional `scope:` — the migration query narrowing what is validated (ADR-010)
     $sourceReports   = $null   # optional `reports:` — several entries combined into one report
+    $sourceRepoMap   = $null   # optional `repoMigration:` — target repo name -> @{ source; move }
     $sourceAccessReview = $false   # optional `accessReview: true` — gather who has access today and the repo review
     if (Test-Path $sourcesPath) {
         $sourcesRaw = Get-Content -Path $sourcesPath -Raw
@@ -79,6 +80,20 @@ function Import-GovernanceSource {
         if ($parsed -and $parsed.scope)     { $sourceScope     = $parsed.scope }
         if ($parsed -and $parsed.reports)   { $sourceReports   = $parsed.reports }
         if ($parsed -and $parsed.Contains('accessReview')) { $sourceAccessReview = [bool]$parsed.accessReview }
+        # repoMigration: the repo migration config (source repo -> target name,
+        # Sync). With hierarchy.yaml repos: (which team owns which target repo)
+        # it says which source repos are each team's — nothing is guessed.
+        if ($parsed -and $parsed.repoMigration) {
+            $rmPath = [string]$parsed.repoMigration
+            if (-not [System.IO.Path]::IsPathRooted($rmPath)) { $rmPath = [System.IO.Path]::GetFullPath((Join-Path $ProgramPath $rmPath)) }
+            if (-not (Test-Path -LiteralPath $rmPath)) { throw "sources.yaml repoMigration not found: $rmPath" }
+            $rm = Get-Content -LiteralPath $rmPath -Raw | ConvertFrom-Json -AsHashtable -Depth 20
+            $sourceRepoMap = @{}
+            foreach ($run in @($rm.Runs)) {
+                if (-not $run -or -not $run.TargetRepoName) { continue }
+                $sourceRepoMap[[string]$run.TargetRepoName] = [ordered]@{ source = [string]$run.RepoName; move = ([string]$run.Sync -eq 'true') }
+            }
+        }
 
         # migrationConfig: the entry's migration query lives in the dataset's
         # own Azure DevOps Migration Tools config, which is the record of truth
@@ -93,28 +108,6 @@ function Import-GovernanceSource {
                 if (-not [System.IO.Path]::IsPathRooted($cfgPath)) { $cfgPath = [System.IO.Path]::GetFullPath((Join-Path $ProgramPath $cfgPath)) }
                 $src.scope = Get-GovernanceMigrationConfigScope -Path $cfgPath -Code $code
                 $src.migrationConfigPath = $cfgPath
-            }
-            # repoClaims: the repositories the TEAM says are theirs (never
-            # guessed), kept beside the migration that moves them. A missing
-            # file means "not asked yet"; an empty list means "none".
-            foreach ($code in @($sources.Keys)) {
-                $src = $sources[$code]
-                if (-not $src -or -not $src.repoClaims) { continue }
-                $claimPath = [string]$src.repoClaims
-                if (-not [System.IO.Path]::IsPathRooted($claimPath)) { $claimPath = [System.IO.Path]::GetFullPath((Join-Path $ProgramPath $claimPath)) }
-                $src.repoClaimsPath = $claimPath
-                $src.repoClaimList  = $null
-                if (Test-Path -LiteralPath $claimPath) {
-                    $doc = ConvertFrom-Yaml (Get-Content -LiteralPath $claimPath -Raw)
-                    $src.repoClaimList = @(@($doc.repos) | Where-Object { $_ } | ForEach-Object {
-                        if (-not $_.name) { throw "sources.yaml '$code' repoClaims: every entry needs a name ($claimPath)" }
-                        [ordered]@{
-                            name       = [string]$_.name
-                            move       = if ($_.Contains('move')) { [bool]$_.move } else { $true }
-                            targetName = [string]$_.targetName
-                        }
-                    })
-                }
             }
         }
     }
@@ -156,6 +149,7 @@ function Import-GovernanceSource {
         SourceScope     = $sourceScope
         SourceReports   = $sourceReports
         SourceAccessReview = $sourceAccessReview
+        SourceRepoMap   = $sourceRepoMap
         TeamIds      = $teamIds
         TeamIdsPath  = $teamIdsPath
     }

@@ -110,17 +110,19 @@ function Invoke-GovernancePreflight {
         Initialize-AdoAuth -Manifest $manifest -OrgUrl $targetOrgUrl | Out-Null
     }
 
-    # Every team's repo claims, so each gather can flag a repo claimed twice
-    # and list only the repos no team has claimed yet.
+    # Which source repos each team owns: hierarchy.yaml repos: (owner, target
+    # name) joined to the repo migration map (target -> source). Used to flag a
+    # source repo owned twice and to list only repos no team owns yet.
+    $repoMap = $source.SourceRepoMap
     $repoClaimsByName = @{}
-    foreach ($c in @($source.Sources.Keys)) {
-        foreach ($claim in @($source.Sources[$c].repoClaimList | Where-Object { $_ })) {
-            $n = [string]$claim.name
-            if (-not $repoClaimsByName.ContainsKey($n)) { $repoClaimsByName[$n] = [System.Collections.Generic.List[string]]::new() }
-            $repoClaimsByName[$n].Add($c)
+    if ($repoMap) {
+        foreach ($repo in @($resolved.repos | Where-Object { $_ })) {
+            $m = $repoMap[[string]$repo.name]
+            if (-not $m -or -not $m.source) { continue }
+            if (-not $repoClaimsByName.ContainsKey($m.source)) { $repoClaimsByName[$m.source] = [System.Collections.Generic.List[string]]::new() }
+            $repoClaimsByName[$m.source].Add([string]$repo.owner)
         }
-    }
-    $roles = if ($source.Access -and $source.Access.roles) { $source.Access.roles } else { $null }
+    }    $roles = if ($source.Access -and $source.Access.roles) { $source.Access.roles } else { $null }
 
     $totalFindings = 0
 
@@ -167,7 +169,7 @@ function Invoke-GovernancePreflight {
             } else {
                 $data = Get-GovernancePreflightData -Code $nodeCode -Source $src -Slice $slice `
                     -Program ([string]$resolved.program) -TargetOrgUrl $targetOrgUrl -TargetProject $targetProject `
-                    -Scope (& $scopeFor $nodeCode) -Roles $roles -RepoClaimsByName $repoClaimsByName `
+                    -Scope (& $scopeFor $nodeCode) -Roles $roles -RepoClaimsByName $repoClaimsByName -RepoMap $repoMap `
                     -AccessReview:([bool]$source.SourceAccessReview)
                 # Only a complete gather may replace the previous data file.
                 $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $dataPath -Encoding utf8

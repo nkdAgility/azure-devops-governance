@@ -428,21 +428,20 @@ access they will have after the migration. A person is **kept** by being in
 and otherwise is **to decide**. Groups larger than 50 people are counted, not
 listed.
 
-Repositories are never guessed. Each entry's `repoClaims:` points at a file
-the team's answer is recorded in:
+Repositories are never guessed. A team's repositories are the ones
+`hierarchy.yaml` authors on its node (`repos:`, which gives ownership and the
+target name), matched to their source repositories through the repo
+migration config named at the top of `sources.yaml`:
 
 ```yaml
-repos:
-  - name: PetrelGeomechanics
-    move: true
-    targetName: PTL-RGM-Geomechanics
+repoMigration: ../../../migrations/01-x/migrate-repos-config.json   # Runs: RepoName -> TargetRepoName, Sync
 ```
 
-Until that file exists, the report asks the team and an appendix lists the
-repositories no team has claimed yet; afterwards the appendix says they have
-claimed theirs. A claimed name that does not exist, or a repository claimed by
-two teams, is a finding.
-
+While a node has no repos authored, the report asks the team which are theirs
+and an appendix lists the source repositories no team owns yet; afterwards the
+appendix says they have claimed theirs. An authored repo with no mapped source,
+a mapped source that does not exist, or one source repo owned by two teams is a
+finding.
 ### One report for an owner of several areas
 
 Some owners bring more than one area: a domain, its plug-ins and an engine that

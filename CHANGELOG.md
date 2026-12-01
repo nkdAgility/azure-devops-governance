@@ -26,9 +26,11 @@ previously left alone, without a line of consumer code changing.
   keep (authored in `members/`), remove (`notMigrating:` on the entry, with a
   reason) or to decide — and what they will have after the migration, from the
   role as `access.yaml` defines it (never the `writeAccess` rollout switch).
-  *Repositories*: the team names its own (`repoClaims:` file per entry: name,
-  move, target name); until it has, the report asks and an appendix lists the
-  repositories no team has claimed yet. Never guessed. New checks:
+  *Repositories*: the team's own, from `hierarchy.yaml repos:` (ownership and
+  target name) joined to the repo migration config named by `sources.yaml
+  repoMigration:` (source name, whether it moves); while none is authored the
+  report asks and an appendix lists the source repositories no team owns yet.
+  Never guessed. New checks:
   `access.undecided`, `repo.unclaimed`, `repo.claimMissing`,
   `repo.claimConflict`. Combined reports merge both.
 

@@ -364,7 +364,7 @@ function ConvertTo-GovernancePreflightReport {
         }
     }
     if ($data.Contains('repoReview') -and $data.repoReview) {
-        $L.Add('## Repositories the team has claimed'); $L.Add('')
+        $L.Add('## Repositories the team owns'); $L.Add('')
         if (-not $data.repoReview.asked) {
             $L.Add('**Tell us which repositories are yours.** See Appendix R for repositories that might be yours.'); $L.Add('')
         } elseif (@($data.repoReview.claims).Count -eq 0) {
@@ -372,7 +372,7 @@ function ConvertTo-GovernancePreflightReport {
         } else {
             & $table @('Repository', 'Moves', 'Target name', 'Status') @(foreach ($c in @($data.repoReview.claims)) {
                 , @($c.name, $(if ($c.move) { 'yes' } else { 'no' }), $(if ($c.targetName) { $c.targetName } else { '(same name)' }),
-                    $(if (-not $c.exists) { 'not found at the source' } elseif (@($c.alsoClaimedBy).Count) { "also claimed by $(@($c.alsoClaimedBy) -join ', ')" } else { 'ok' }))
+                    $(if ($c.Contains('mapped') -and -not $c.mapped) { 'no source repo mapped' } elseif (-not $c.exists) { 'not found at the source' } elseif (@($c.alsoClaimedBy).Count) { "also claimed by $(@($c.alsoClaimedBy) -join ', ')" } else { 'ok' }))
             })
         }
     }

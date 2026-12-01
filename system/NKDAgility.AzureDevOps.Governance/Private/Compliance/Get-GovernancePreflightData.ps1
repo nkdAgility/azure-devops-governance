@@ -38,7 +38,8 @@ function Get-GovernancePreflightData {
         [Parameter(Mandatory)][string]$TargetProject,
         [object]$Scope = $null,   # the migration query: @{ query; label } (ADR-010)
         [object]$Roles = $null,   # access.yaml roles: role -> @{ boards; repos; pipelines; queries; ... }
-        [hashtable]$RepoClaimsByName = @{},   # every team's claims: repo name -> @(codes), for conflicts and the unclaimed list
+        [hashtable]$RepoClaimsByName = @{},   # source repo name -> @(codes) owning it (hierarchy repos: via the repo map)
+        [hashtable]$RepoMap = $null,         # target repo name -> @{ source; move } (sources.yaml repoMigration)
         [switch]$AccessReview     # gather who has access today and the repo review
     )
 
@@ -90,40 +91,38 @@ function Get-GovernancePreflightData {
         $accessToday = $null
         $repoReview  = $null
         if ($AccessReview) {
-          # Repos are reviewed only where the entry names a claims file: a team
-          # spread over several nodes answers once, on one of them.
+          # The team's repositories are the ones hierarchy.yaml authors on its
+          # node (ownership and target name); the repo migration config maps
+          # each to its source repository and says whether it moves. Nothing
+          # is guessed: a node with none authored has not told us yet.
           $claimRows = @()
-          if ($Source.Contains('repoClaims')) {
+          if ($null -ne $RepoMap) {
             $repoList = @(Invoke-AdoRest -OrgUrl $srcOrgUrl -Path "$([Uri]::EscapeDataString($srcProject))/_apis/git/repositories?includeHidden=true").value
             $byName   = @{}; foreach ($r in $repoList) { $byName[[string]$r.name] = $r }
-            $claims   = $Source.repoClaimList
-            $claimRows = @(foreach ($c in @($claims)) {
-                if (-not $c) { continue }
-                $hit = $byName[[string]$c.name]
+            $claimRows = @(foreach ($repo in @($Slice.Repos | Where-Object { $_ } | Sort-Object { $_.name })) {
+                $target = [string]$repo.name
+                $map    = $RepoMap[$target]
+                $srcName = if ($map) { [string]$map.source } else { '' }
+                $hit    = if ($srcName) { $byName[$srcName] } else { $null }
                 [ordered]@{
-                    name       = [string]$c.name
-                    move       = [bool]$c.move
-                    targetName = [string]$c.targetName
-                    exists     = [bool]$hit
-                    id         = if ($hit) { [string]$hit.id } else { '' }
-                    alsoClaimedBy = @(@($RepoClaimsByName[[string]$c.name]) | Where-Object { $_ -and $_ -ne $Code } | Sort-Object)
+                    name          = $srcName
+                    targetName    = $target
+                    move          = if ($map) { [bool]$map.move } else { $false }
+                    mapped        = [bool]$map
+                    exists        = [bool]$hit
+                    id            = if ($hit) { [string]$hit.id } else { '' }
+                    alsoClaimedBy = @(@($RepoClaimsByName[$srcName]) | Where-Object { $_ -and $_ -ne $Code } | Sort-Object)
                 }
             })
-            # Until the team has answered, the report offers the repos no team
-            # has claimed yet, as a list to pick from.
+            $asked = $claimRows.Count -gt 0
             $unclaimed = $null
-            if ($null -eq $claims) {
+            if (-not $asked) {
                 $unclaimed = @(Get-GovernanceRepoInventory -OrgUrl $srcOrgUrl -Project $srcProject |
                     Where-Object { -not $RepoClaimsByName.ContainsKey([string]$_.name) } |
                     ForEach-Object { [ordered]@{ name = $_.name; size = $_.size; disabled = $_.disabled; lastCommit = $_.lastCommit } })
             }
-            $repoReview = [ordered]@{
-                asked     = ($null -ne $claims)
-                claims    = $claimRows
-                unclaimed = $unclaimed
-            }
-          }
-            $accessToday = Get-GovernancePreflightAccess -OrgUrl $srcOrgUrl -Project $srcProject -AreaPath $srcAreaRoot `
+            $repoReview = [ordered]@{ asked = $asked; claims = $claimRows; unclaimed = $unclaimed }
+          }            $accessToday = Get-GovernancePreflightAccess -OrgUrl $srcOrgUrl -Project $srcProject -AreaPath $srcAreaRoot `
                 -Repos @($claimRows | Where-Object { $_.exists } | ForEach-Object { @{ name = $_.name; id = $_.id } })
         }
     } finally { Exit-AdoOrgAuth -State $authState }

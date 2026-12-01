@@ -13,9 +13,9 @@ $script:GovernancePreflightChecks = @(
     'teamAdmin.unresolvable', # an authored team admin UPN the target org cannot resolve
     'member.unauthored',      # someone in a source team today who is not authored
     'access.undecided',       # someone with access today, neither kept (authored) nor marked notMigrating
-    'repo.unclaimed',         # the team has not yet said which repositories are theirs
-    'repo.claimMissing',      # a claimed repository name that does not exist at the source
-    'repo.claimConflict',     # a repository claimed by more than one team
+    'repo.unclaimed',         # no repos authored on the node yet: the team has not said which are theirs
+    'repo.claimMissing',      # an authored repo with no mapped source repo, or a mapped source that does not exist
+    'repo.claimConflict',     # a source repo mapped to repos owned by more than one team
     'preflight.error'         # the gather itself failed
 )
 
@@ -296,15 +296,19 @@ function Resolve-GovernancePreflightFindings {
                 class   = 'missing'
                 check   = 'repo.unclaimed'
                 subject = $nodeCode
-                message = "MISSING repos '$nodeCode': the team has not yet said which repositories are theirs, so none can be moved, renamed or permissioned"
+                message = "MISSING repos '$nodeCode': no repositories are authored on this node in hierarchy.yaml yet, so none can be moved, renamed or permissioned; ask the team which are theirs"
             })
             & $say 'drift' 'no repositories claimed yet'
         }
         foreach ($c in @($Data.repoReview.claims)) {
-            if (-not $c.exists) {
+            if ($c.Contains('mapped') -and -not $c.mapped) {
+                & $add ([ordered]@{ class = 'missing'; check = 'repo.claimMissing'; subject = [string]$c.targetName
+                    message = "MISSING repo '$($c.targetName)': authored on '$nodeCode' in hierarchy.yaml but the repo migration config maps no source repository to it" })
+                & $say 'drift' "authored repo with no source: $($c.targetName)"
+            } elseif (-not $c.exists) {
                 & $add ([ordered]@{ class = 'missing'; check = 'repo.claimMissing'; subject = [string]$c.name
-                    message = "MISSING repo '$($c.name)': claimed by '$nodeCode' but no repository of that name exists at the source" })
-                & $say 'drift' "claimed repo not found: $($c.name)"
+                    message = "MISSING repo '$($c.name)': mapped to '$($c.targetName)' on '$nodeCode' but no repository of that name exists at the source" })
+                & $say 'drift' "source repo not found: $($c.name)"
             }
             if (@($c.alsoClaimedBy).Count -gt 0) {
                 & $add ([ordered]@{ class = 'drift'; check = 'repo.claimConflict'; subject = [string]$c.name

@@ -98,7 +98,7 @@ function Get-GovernancePreflightModel {
                     name       = & $vis $_.name
                     move       = if ($_.move) { 'yes' } else { 'no' }
                     targetName = if ($_.targetName) { & $vis $_.targetName } else { '(same name)' }
-                    status     = if (-not $_.exists) { 'not found at the source' } elseif (@($_.alsoClaimedBy).Count) { "also claimed by $(@($_.alsoClaimedBy) -join ', ')" } else { 'ok' }
+                    status     = $(if ($_.Contains('mapped') -and -not $_.mapped) { 'no source repo mapped' } elseif (-not $_.exists) { 'not found at the source' } elseif (@($_.alsoClaimedBy).Count) { "also claimed by $(@($_.alsoClaimedBy) -join ', ')" } else { 'ok' })
                 }
             })
             unclaimed = @(@($Data.repoReview.unclaimed) | Where-Object { $_ } | ForEach-Object {

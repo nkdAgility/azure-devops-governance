@@ -23,7 +23,7 @@ function Select-GovernanceSubtree {
         # is a second board area of the teams that sideload it. Preflight can
         # still evaluate it (an incoming area that lands there), so the slice is
         # that area's subtree, the sideloading teams (whose authored people are
-        # the ones who will work there) and no repos — repos belong to teams.
+        # the ones who will work there) and the repos authored on that area.
         $area = @($Resolved.areaPaths | Where-Object { $_.code -eq $Code })
         if ($area.Count -gt 0) {
             $targetRoot = [string]$area[0].path
@@ -33,7 +33,7 @@ function Select-GovernanceSubtree {
                 TargetRoot = $targetRoot
                 Teams      = @($Resolved.teams | Where-Object { $_.scope -ne 'future' -and $_.codePath -in $loaders })
                 AreaPaths  = @($Resolved.areaPaths | Where-Object { $_.path -eq $targetRoot -or $_.path -like "$targetRoot\*" })
-                Repos      = @()
+                Repos      = @($Resolved.repos | Where-Object { $_ -and ($_.areaPath -eq $targetRoot -or $_.areaPath -like "$targetRoot\*") })
                 Tags       = $Resolved.tags
             }
         }

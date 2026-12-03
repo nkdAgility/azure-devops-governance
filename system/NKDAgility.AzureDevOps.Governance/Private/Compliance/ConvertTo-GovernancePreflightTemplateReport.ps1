@@ -71,7 +71,7 @@ function Get-GovernancePreflightModel {
             [ordered]@{
                 upn      = & $vis $u
                 name     = & $vis $p.name
-                today    = (@($p.grants) | ForEach-Object { "$($_.level) on $(& $vis $_.on)$(if ($_.via -ne 'direct grant') { " (via $(& $vis $_.via))" } else { ' (direct grant)' })" }) -join '; '
+                today    = (@($p.grants) | ForEach-Object { "$($_.level) on ``$(& $vis $_.on)``$(if ($_.via -ne 'direct grant') { " (via ``$(& $vis $_.via)``)" } else { ' (direct grant)' })" }) -join '; '
                 decision = $decision
                 reason   = if ($leaving.ContainsKey($u)) { $leaving[$u] } else { '' }
                 after    = if ($afterBy.ContainsKey($u)) { $afterBy[$u] } elseif ($decision -eq 'remove') { 'no access' } else { 'not yet decided' }

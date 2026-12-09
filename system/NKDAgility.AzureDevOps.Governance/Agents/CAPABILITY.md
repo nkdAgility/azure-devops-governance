@@ -45,6 +45,12 @@ organisation, and reconciled.
   per check so the JSON is already the team's fix report. Disallowed tag patterns are one
   finding per pattern with counts and examples. Non-zero exit on findings, same CI
   contract as audit.
+- **A finding is work the team must do; everything else is `fyi`.** Preflight never asks a
+  team to clean up what the migration handles or what is not moving. Marked `fyi: true`,
+  listed for information and never counted: a tag the migration's tag map
+  (`sources.yaml tagMigration:`, a YAML of `approved: {TAG: {synonyms, proposed}}` and
+  `retire:`) already maps or drops, disallowed tag families (not carried over), and
+  unauthored sub-areas no selected work item sits on.
 - **`sources.yaml scope:` is the migration query, and it decides what gets validated.**
   A complete flat WIQL `SELECT [System.Id] FROM WorkItems WHERE` query at program
   level or per node owns the source project and area selection. The engine adds ID

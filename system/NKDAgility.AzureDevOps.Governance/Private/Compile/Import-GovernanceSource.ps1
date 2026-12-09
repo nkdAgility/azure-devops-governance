@@ -70,7 +70,8 @@ function Import-GovernanceSource {
     $sourceScope     = $null   # optional `scope:` — the migration query narrowing what is validated (ADR-010)
     $sourceReports   = $null   # optional `reports:` — several entries combined into one report
     $sourceRepoMap   = $null   # optional `repoMigration:` — target repo name -> @{ source; move }
-    $sourceAccessReview = $false   # optional `accessReview: true` — gather who has access today and the repo review
+    $sourceTagMap    = $null   # optional `tagMigration:` — source tag -> @{ to; mapping = decided|proposed|retire }
+    $sourceAccessReview = $false  # optional `accessReview: true` — gather who has access today and the repo review
     if (Test-Path $sourcesPath) {
         $sourcesRaw = Get-Content -Path $sourcesPath -Raw
         $parsed     = ConvertFrom-Yaml $sourcesRaw
@@ -93,6 +94,18 @@ function Import-GovernanceSource {
                 if (-not $run -or -not $run.TargetRepoName) { continue }
                 $sourceRepoMap[[string]$run.TargetRepoName] = [ordered]@{ source = [string]$run.RepoName; move = ([string]$run.Sync -eq 'true') }
             }
+        }
+
+        # tagMigration: the migration's tag map (YAML). Each approved tag lists
+        # the source tags that become it — `synonyms:` decided, `proposed:`
+        # awaiting confirmation — and `retire:` lists source tags dropped. A
+        # source tag the map already handles is for information in preflight,
+        # never a finding: the migration deals with it, the team does nothing.
+        if ($parsed -and $parsed.tagMigration) {
+            $tmPath = [string]$parsed.tagMigration
+            if (-not [System.IO.Path]::IsPathRooted($tmPath)) { $tmPath = [System.IO.Path]::GetFullPath((Join-Path $ProgramPath $tmPath)) }
+            if (-not (Test-Path -LiteralPath $tmPath)) { throw "sources.yaml tagMigration not found: $tmPath" }
+            $sourceTagMap = ConvertTo-GovernanceTagMap -Map (ConvertFrom-Yaml (Get-Content -LiteralPath $tmPath -Raw)) -Path $tmPath
         }
 
         # migrationConfig: the entry's migration query lives in the dataset's
@@ -150,7 +163,8 @@ function Import-GovernanceSource {
         SourceReports   = $sourceReports
         SourceAccessReview = $sourceAccessReview
         SourceRepoMap   = $sourceRepoMap
-        TeamIds      = $teamIds
+        SourceTagMap    = $sourceTagMap
+        TeamIds     = $teamIds
         TeamIdsPath  = $teamIdsPath
     }
 }

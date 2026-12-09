@@ -45,8 +45,12 @@ function Write-GovernanceReport {
         foreach ($f in @($FindingObjects)) {
             if (-not $f.class -or -not $f.message) { throw "Write-GovernanceReport: every finding object needs 'class' and 'message' (got: $($f | ConvertTo-Json -Compress -Depth 3))." }
         }
-        $Findings = @(@($FindingObjects) | ForEach-Object { [string]$_.message })
-    }
+        # `fyi = $true` objects (preflight: handled by the migration, or not
+        # moving) stay in the JSON so renderers can list them, but are not
+        # findings: they never count, never fail CI.
+        $fyiLines = @(@($FindingObjects) | Where-Object { $_.Contains('fyi') -and $_.fyi } | ForEach-Object { [string]$_.message })
+        $Findings = @(@($FindingObjects) | Where-Object { -not ($_.Contains('fyi') -and $_.fyi) } | ForEach-Object { [string]$_.message })
+    } else { $fyiLines = @() }
 
     $exceptions = @($Findings | Where-Object { $_ -like 'AUDIT EXCEPTION*' })
     $missing    = @($Findings | Where-Object { $_ -like 'MISSING*' })
@@ -124,6 +128,7 @@ function Write-GovernanceReport {
             @{ label = 'DRIFT';   items = $drift },
             @{ label = 'ERRORS AND WHY'; items = $errorReportItems },
             @{ label = 'AUDIT FAILURES (exist in ADO but not in config)'; items = $exceptions },
+            @{ label = 'FOR INFORMATION (handled by the migration or not moving; not findings)'; items = $fyiLines },
             @{ label = 'INFO (not findings)'; items = $InfoLines }
         )) {
             if ($section.items.Count -eq 0) { continue }
@@ -170,6 +175,7 @@ function Write-GovernanceReport {
             findingCount = $Findings.Count
             findings     = $classified
         }
+        if ($fyiLines.Count -gt 0) { $doc['fyiCount'] = $fyiLines.Count }
         if ($InfoLines.Count -gt 0) { $doc['info'] = @($InfoLines) }
         $doc | ConvertTo-Json -Depth 5 | Set-Content -Path $jsonPath -Encoding utf8
         Write-Host "JSON report written to: $jsonPath" -ForegroundColor Cyan

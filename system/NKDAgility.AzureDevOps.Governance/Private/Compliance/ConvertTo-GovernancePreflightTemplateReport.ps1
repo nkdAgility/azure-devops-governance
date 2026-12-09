@@ -41,7 +41,11 @@ function Get-GovernancePreflightModel {
     $row     = { param($a) [ordered]@{ source = (& $vis $a.source); target = (& $vis $a.target); workItems = [long]$a.workItems; rel = (& $vis (& $rel $a.source)); short = (& $vis (& $short $a.source)) } }
 
     $areas   = @($Data.areas | ForEach-Object { & $row $_ })
-    $orphanSources = @{}; foreach ($f in (& $of 'area.orphan')) { $orphanSources[(& $vis $f.source)] = $true }
+    # `fyi` findings are handled by the migration or not moving: listed for
+    # information, never counted as work for the team.
+    $isFyi   = { param($f) $f.Contains('fyi') -and $f.fyi }
+    $orphanSources = @{}; $emptySources = @{}
+    foreach ($f in (& $of 'area.orphan')) { if (& $isFyi $f) { $emptySources[(& $vis $f.source)] = $true } else { $orphanSources[(& $vis $f.source)] = $true } }
     $byWork  = { param($items, $name) @($items | Sort-Object @{ Expression = { $_.workItems }; Descending = $true }, @{ Expression = { $_[$name] } }) }
 
     $gathered = if ($Data.gathered -is [datetime]) { ([datetime]$Data.gathered).ToUniversalTime() }
@@ -133,13 +137,15 @@ function Get-GovernancePreflightModel {
         areas     = [ordered]@{
             all      = $areas
             subCount = @($areas | Where-Object { -not (& $isRoot $_.source) }).Count
-            inPlace  = @($areas | Where-Object { -not $orphanSources.ContainsKey($_.source) } | Sort-Object { $_.short })
+            inPlace  = @($areas | Where-Object { -not $orphanSources.ContainsKey($_.source) -and -not $emptySources.ContainsKey($_.source) } | Sort-Object { $_.short })
             orphans  = (& $byWork @($areas | Where-Object { $orphanSources.ContainsKey($_.source) }) 'source')
+            empty    = @($areas | Where-Object { $emptySources.ContainsKey($_.source) } | Sort-Object { $_.short })
             unmapped = @((& $of 'area.unmapped') | ForEach-Object { [ordered]@{ source = (& $vis $_.source); workItems = [long]$_.workItems } })
         }
         tags = [ordered]@{
             inUse        = (& $byWork $tagRows 'name')
-            undecided    = (& $byWork @((& $of 'tag.unsanctioned') | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems } }) 'name')
+            mapped       = (& $byWork @((& $of 'tag.unsanctioned') | Where-Object { & $isFyi $_ } | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems; becomes = (& $vis $_.becomes); mapping = [string]$_.mapping } }) 'name')
+            undecided    = (& $byWork @((& $of 'tag.unsanctioned') | Where-Object { -not (& $isFyi $_) } | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems } }) 'name')
             families     = @((& $of 'tag.disallowed') | ForEach-Object { [ordered]@{ pattern = [string]$_.subject; tags = [long]$_.tags; workItems = [long]$_.workItems } })
             boardColumns = @((& $of 'tag.boardColumn') | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems } })
             retire       = @((& $of 'tag.retire') | ForEach-Object { [ordered]@{ name = (& $vis $_.subject); workItems = [long]$_.workItems } })
@@ -154,6 +160,10 @@ function Get-GovernancePreflightModel {
         repos = [ordered]@{
             declared = ($null -ne $Data.source.repoInclude)
             orphans  = @((& $of 'repo.orphan') | ForEach-Object { [ordered]@{ name = [string]$_.subject } })
+        }
+        findings = [ordered]@{
+            action = @(@($Findings.findings) | Where-Object { -not (& $isFyi $_) }).Count
+            fyi    = @(@($Findings.findings) | Where-Object { & $isFyi $_ }).Count
         }
         notes = $Notes
     }

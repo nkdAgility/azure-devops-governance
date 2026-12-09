@@ -177,7 +177,7 @@ function Invoke-GovernancePreflight {
             }
 
             # ── analyse (pure) ────────────────────────────────────────────────
-            $analysis = Resolve-GovernancePreflightFindings -Data $data -Slice $slice -Labels $source.SourceLabels
+            $analysis = Resolve-GovernancePreflightFindings -Data $data -Slice $slice -Labels $source.SourceLabels -TagMap $source.SourceTagMap
             foreach ($line in $analysis.Lines) { & $print $line }
             $findings = @($analysis.Findings)
             $info     = @($analysis.Info)
@@ -198,7 +198,7 @@ function Invoke-GovernancePreflight {
                 "Source   : $($src.org)/$($src.project) :: $($src.areaPath)",
                 "Data     : $(Split-Path $dataPath -Leaf)") | Out-Null
 
-        $totalFindings += $findings.Count
+        $totalFindings += @($findings | Where-Object { -not ($_.Contains('fyi') -and $_.fyi) }).Count
     }
 
     # ── combined reports: every member node ran above ─────────────────────────
@@ -224,7 +224,7 @@ function Invoke-GovernancePreflight {
             $slice = Merge-GovernancePreflightSlice -Code $rc -Slices @($nodes | ForEach-Object { Select-GovernanceSubtree -Resolved $resolved -Code $_ })
             $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $paths.Data -Encoding utf8
             Write-Host "  [info]    data written to: $($paths.Data) ($($data.workItems.count) work item(s) across $($nodes.Count) nodes)" -ForegroundColor DarkCyan
-            $analysis = Resolve-GovernancePreflightFindings -Data $data -Slice $slice -Labels $source.SourceLabels
+            $analysis = Resolve-GovernancePreflightFindings -Data $data -Slice $slice -Labels $source.SourceLabels -TagMap $source.SourceTagMap
             $findings = @($analysis.Findings)
             $info     = @($analysis.Info)
             Write-Host "  [info]    $($findings.Count) finding(s) combined" -ForegroundColor DarkCyan

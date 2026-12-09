@@ -46,8 +46,12 @@ function Resolve-GovernancePreflightFindings {
     param(
         [Parameter(Mandatory)][object]$Data,
         [Parameter(Mandatory)][object]$Slice,
-        [object]$Labels = $null
+        [object]$Labels = $null,
+        [hashtable]$TagMap = $null   # source tag -> @{ to; mapping } (ConvertTo-GovernanceTagMap)
     )
+    # A finding marked `fyi = $true` is something the migration already handles
+    # or that is not moving: it is reported for information and never counted.
+    # Only the rest are work the team has to do (Write-GovernanceReport).
 
     $findings = [System.Collections.Generic.List[object]]::new()
     $info     = [System.Collections.Generic.List[string]]::new()
@@ -87,13 +91,17 @@ function Resolve-GovernancePreflightFindings {
         -LiveSubtree $projectedSet
     foreach ($p in $desiredPaths) { if ($projectedSet[$p]) { & $say 'ok' $p } }
     foreach ($orphan in $areaVerdict.Orphans) {
+        # An area no selected work item sits on moves nothing: information only.
+        $empty = ([int]$usageOf[$orphan] -eq 0)
         & $add ([ordered]@{
             class     = 'exception'
             check     = 'area.orphan'
             subject   = $orphan
             source    = $sourceOf[$orphan]
             workItems = $usageOf[$orphan]
-            message   = "AUDIT EXCEPTION area path: $orphan (today: $($sourceOf[$orphan]), $($usageOf[$orphan]) work item(s) directly on it — author it or fold it to a tag before migration)"
+            fyi       = $empty
+            message   = if ($empty) { "INFO area path: $orphan (today: $($sourceOf[$orphan]), no selected work items directly on it — not moving, nothing to do)" }
+                        else { "AUDIT EXCEPTION area path: $orphan (today: $($sourceOf[$orphan]), $($usageOf[$orphan]) work item(s) directly on it — author it or fold it to a tag before migration)" }
         })
         & $say 'orphan' "area path: $orphan  (today: $($sourceOf[$orphan]), $($usageOf[$orphan]) work item(s))"
     }
@@ -135,7 +143,8 @@ function Resolve-GovernancePreflightFindings {
                 tags      = $names.Count
                 workItems = [int]$onItems
                 examples  = $examples
-                message   = "DRIFT tag pattern '$($entry.Key)': $($names.Count) tag(s) on $onItems work item(s) $populationDescription match a disallowed pattern — e.g. $($examples -join ', ')"
+                fyi       = $true   # machine-generated noise the migration drops; nothing for the team to remove
+                message   = "INFO tag pattern '$($entry.Key)': $($names.Count) tag(s) on $onItems work item(s) $populationDescription match a disallowed pattern and are not carried over — e.g. $($examples -join ', ')"
             })
             & $say 'drift' "tag pattern '$($entry.Key)': $($names.Count) tag(s), $onItems work item(s) — e.g. $($examples -join ', ')"
         }
@@ -165,6 +174,22 @@ function Resolve-GovernancePreflightFindings {
         }
         foreach ($t in $tagVerdict.Unsanctioned) {
             $n = & $tagCount $t
+            if ($TagMap -and $TagMap.ContainsKey($t)) {
+                $m = $TagMap[$t]
+                $what = if ($m.mapping -eq 'retire') { 'is dropped' } else { "becomes '$($m.to)'" }
+                & $add ([ordered]@{
+                    class     = 'exception'
+                    check     = 'tag.unsanctioned'
+                    subject   = $t
+                    workItems = $n
+                    fyi       = $true
+                    becomes   = [string]$m.to
+                    mapping   = [string]$m.mapping
+                    message   = "INFO tag: $t $what at migration ($($m.mapping) in the migration tag map; on $n work item(s) $populationDescription)"
+                })
+                & $say 'info' "tag mapped: $t -> $(if ($m.to) { $m.to } else { '(dropped)' }) ($($m.mapping))"
+                continue
+            }
             & $add ([ordered]@{
                 class     = 'exception'
                 check     = 'tag.unsanctioned'

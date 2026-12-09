@@ -419,6 +419,36 @@ Describe 'Resolve-GovernancePreflightFindings' {
         }
     }
 
+    It 'marks what the migration already handles, or what is not moving, as fyi and not a gap' {
+        InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ resolved = $script:resolved; data = $script:fndData } {
+            param($resolved, $data)
+            $d = $data | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable -Depth 20
+            $d.tags['Mapped'] = 2; $d.tags['Dropped'] = 1
+            $d.areas += @(@{ source = '\LegacyPortal\Foundation\Empty'; target = '\Odyssey\Portal\Platform\Foundation\Empty'; workItems = 0 })
+            $slice = Select-GovernanceSubtree -Resolved $resolved -Code 'PTL-FND'
+            $slice.Tags = @{ sanctioned = @('Backlog', 'TARGET'); disallowedPatterns = @('^P\d{4}(_\d+)*-I\d+') }
+            $map = ConvertTo-GovernanceTagMap -Map @{ approved = @{ TARGET = @{ proposed = @('mapped') } }; retire = @('Dropped') }
+            $r = Resolve-GovernancePreflightFindings -Data $d -Slice $slice -TagMap $map
+            $fyi = { param($f) $f.Contains('fyi') -and $f.fyi }
+
+            $mapped = @($r.Findings | Where-Object { $_.subject -eq 'Mapped' })[0]
+            & $fyi $mapped     | Should -BeTrue
+            $mapped.becomes    | Should -Be 'TARGET'
+            $mapped.mapping    | Should -Be 'proposed'
+            @($r.Findings | Where-Object { $_.subject -eq 'Dropped' })[0].mapping | Should -Be 'retire'
+            & $fyi @($r.Findings | Where-Object { $_.subject -eq 'Rogue' })[0] | Should -BeFalse
+            & $fyi @($r.Findings | Where-Object { $_.check -eq 'tag.disallowed' })[0] | Should -BeTrue
+            & $fyi @($r.Findings | Where-Object { $_.subject -like '*\Empty' })[0] | Should -BeTrue
+            & $fyi @($r.Findings | Where-Object { $_.subject -like '*\Plotting' })[0] | Should -BeFalse
+        }
+    }
+
+    It 'refuses a tag map that sends one source tag to two places' {
+        InModuleScope NKDAgility.AzureDevOps.Governance {
+            { ConvertTo-GovernanceTagMap -Map @{ approved = @{ A = @{ synonyms = @('x') }; B = @{ proposed = @('X') } } } } | Should -Throw '*maps to both*'
+        }
+    }
+
     It 'gives the same verdicts from a document round-tripped through JSON' {
         InModuleScope NKDAgility.AzureDevOps.Governance -Parameters @{ resolved = $script:resolved; data = $script:fndData } {
             param($resolved, $data)
@@ -499,7 +529,8 @@ Describe 'ConvertTo-GovernancePreflightReport' {
         $md | Should -Match '1 families, 2 tags on 4 work items'
         # one family is still one row, not four one-cell rows
         $md | Should -Match '\| `\^P\\d\{4\}\(_\\d\+\)\*-I\\d\+` \| 2 \| 4 \| '
-        $md | Should -Match '\*\*Gap to the proposed target: 6 items\.\*\*'
+        # the build-id family is fyi (the migration drops it), so not a gap
+        $md | Should -Match '\*\*Gap to the proposed target: 5 items\.\*\*'
         $md | Should -Match 'more than 5 work items'
         $md | Should -Match '\| 7 \| Rogue \|'
         $md | Should -Match 'Fixture Standard'

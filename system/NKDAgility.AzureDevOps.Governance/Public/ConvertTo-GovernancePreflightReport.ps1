@@ -68,9 +68,13 @@ function ConvertTo-GovernancePreflightReport {
         foreach ($r in $rows) { $L.Add('| ' + ((@($r) | ForEach-Object { & $esc $_ }) -join ' | ') + ' |') }
         $L.Add('')
     }
-    $findings = @($fin.findings)
+    # `fyi` entries (handled by the migration, or not moving) are listed in the
+    # tables but are not gaps: the headline counts only the rest.
+    $isFyi    = { param($f) $f.Contains('fyi') -and $f.fyi }
+    $allFound = @($fin.findings)
+    $findings = @($allFound | Where-Object { -not (& $isFyi $_) })
     $byCheck  = @{}
-    foreach ($f in $findings) {
+    foreach ($f in $allFound) {
         $k = [string]$f.check
         if (-not $byCheck.ContainsKey($k)) { $byCheck[$k] = [System.Collections.Generic.List[object]]::new() }
         $byCheck[$k].Add($f)
@@ -79,7 +83,7 @@ function ConvertTo-GovernancePreflightReport {
 
     # Label columns: whatever the program attached, in `reporting.labelColumns`
     # order when declared, else rule/task/lane first.
-    $engineFields = @('class', 'check', 'subject', 'message', 'source', 'workItems', 'tags', 'examples', 'group', 'team', 'sourceTeam', 'suggestions', 'why')
+    $engineFields = @('class', 'check', 'subject', 'message', 'source', 'workItems', 'tags', 'examples', 'group', 'team', 'sourceTeam', 'suggestions', 'why', 'fyi', 'becomes', 'mapping')
     $labelKeys = [System.Collections.Generic.List[string]]::new()
     $prefKeys  = if ($Reporting -and $Reporting.labelColumns) { @($Reporting.labelColumns | ForEach-Object { [string]$_ }) } else { @('rule', 'task', 'lane') }
     foreach ($pref in $prefKeys) { $labelKeys.Add($pref) }
@@ -111,7 +115,7 @@ function ConvertTo-GovernancePreflightReport {
     $subAreas   = @($areas | Where-Object { [string]$_.source -notin $roots })
     $orphanSet  = @{}; foreach ($f in @(if ($byCheck.ContainsKey('area.orphan')) { $byCheck['area.orphan'] })) { $orphanSet[[string]$f.source] = $true }
     $families   = @(if ($byCheck.ContainsKey('tag.disallowed')) { $byCheck['tag.disallowed'] })
-    $unsanct    = @(if ($byCheck.ContainsKey('tag.unsanctioned')) { $byCheck['tag.unsanctioned'] })
+    $unsanct    = @(if ($byCheck.ContainsKey('tag.unsanctioned')) { $byCheck['tag.unsanctioned'] | Where-Object { -not (& $isFyi $_) } })
     $asColumn   = @(if ($byCheck.ContainsKey('tag.boardColumn')) { $byCheck['tag.boardColumn'] })
     $toRetire   = @(if ($byCheck.ContainsKey('tag.retire')) { $byCheck['tag.retire'] })
     $famTags    = ($families | ForEach-Object { [long]$_.tags }      | Measure-Object -Sum).Sum

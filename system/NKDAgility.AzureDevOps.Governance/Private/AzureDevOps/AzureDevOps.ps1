@@ -230,6 +230,52 @@ function Resolve-AdoRequestUri {
     return "$($effective.TrimEnd('/'))/$Path"
 }
 
+function Test-AdoInteractiveHost {
+    <#
+        .SYNOPSIS
+        True when a person can answer a sign-in prompt: not CI, not a
+        -NonInteractive host, and not switched off with
+        GOVERNANCE_NO_INTERACTIVE_SIGNIN.
+    #>
+    [CmdletBinding()]
+    param()
+    if ($env:GOVERNANCE_NO_INTERACTIVE_SIGNIN) { return $false }
+    foreach ($ci in 'CI', 'TF_BUILD', 'GITHUB_ACTIONS') { if ([Environment]::GetEnvironmentVariable($ci)) { return $false } }
+    if (-not [Environment]::UserInteractive) { return $false }
+    if (@([Environment]::GetCommandLineArgs()) -match '^-NonI') { return $false }
+    return $true
+}
+
+function Invoke-AdoEntraInteractiveSignIn {
+    <#
+        .SYNOPSIS
+        Signs the person in again when the az session's refresh token was
+        rejected for a reason only a fresh sign-in fixes (Conditional Access
+        sign-in frequency, MFA required, expired refresh token). Runs at most
+        once per session, only on an interactive host, pinned to the tenant and
+        account the az session already holds. Returns $true when it signed in.
+    #>
+    [CmdletBinding()]
+    param([string]$Reason)
+    # AADSTS70043 sign-in frequency, 700082 expired refresh token, 50173 grant
+    # revoked, 50076/50079 MFA required, 50078 MFA expired.
+    if ($Reason -notmatch 'AADSTS(70043|700082|50173|50076|50079|50078)\b') { return $false }
+    if ($script:AdoEntraSignInAttempted) { return $false }
+    $script:AdoEntraSignInAttempted = $true
+    if (-not (Test-AdoInteractiveHost)) { return $false }
+    $acct   = az account show --query '{tenant:tenantId,user:user.name}' -o json 2>$null | ConvertFrom-Json
+    $tenant = if ($acct) { $acct.tenant }
+    if (-not $tenant) { return $false }
+    Write-Host "  Entra sign-in expired ($Reason). Opening a sign-in for tenant $tenant$(if ($acct.user) { " as $($acct.user)" }) ..." -ForegroundColor Yellow
+    az login --tenant $tenant --scope '499b84ac-1321-427f-aa17-267ca6975798/.default' --output none
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  Sign-in did not complete; continuing without Entra." -ForegroundColor Yellow
+        return $false
+    }
+    Write-Host "  Signed in as $(az account show --query 'user.name' -o tsv 2>$null)." -ForegroundColor Green
+    return $true
+}
+
 function Get-AdoEntraToken {
     <#
         .SYNOPSIS
@@ -257,6 +303,11 @@ function Get-AdoEntraToken {
         $reason = ($reason -replace 'eyJ[A-Za-z0-9._-]{20,}', '<redacted>') -replace '\s+', ' '
         if ($reason -match '(AADSTS\d+[^.]*\.)') { $reason = $Matches[1] }
         $script:AdoEntraLastError = if ($reason) { $reason.Trim() } else { 'az account get-access-token returned nothing — no az login session' }
+        # A refresh token rejected by sign-in frequency or MFA policy can only be
+        # renewed by the person: sign them in again, once per run, then retry.
+        if (Invoke-AdoEntraInteractiveSignIn -Reason $script:AdoEntraLastError) {
+            return Get-AdoEntraToken -Optional:$Optional
+        }
         if ($Optional) { return $null }
         throw "Cannot acquire an Entra token for Azure DevOps ($($script:AdoEntraLastError)). Security ACL writes need it when the PAT lacks vso.security_manage (not selectable in the PAT UI) and org policy forbids full-access PATs. Run 'az login' with the account that has access to the target org, then retry."
     }
